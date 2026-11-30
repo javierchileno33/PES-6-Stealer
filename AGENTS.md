@@ -31,6 +31,13 @@ PES 6 Stealer copies squads (later kits and faces) from SP Football Life 2026/20
 - Every release adds 0.0.1 to `__version__` in `pes6stealer/__init__.py` and gets a `CHANGELOG.md` section; pushing to `main` builds and publishes it.
 - No game files (option files, FL tables, textures) in the repository. No keys (FL's option file key) and no PES Master data either: users give them at run time.
 
+## Several agents at once (maintainer's sessions)
+The maintainer works with more than one agent in parallel (chat sessions, other tools), all pushing to `main`. So:
+1. **Start from the latest GitHub version.** Before reading or changing code, and again when a chat is resumed after a pause, fetch `main` and rebase on it (a shallow clone: `git fetch --depth=50 origin main && git rebase origin/main`; a fresh session: clone it). Answer and work on that version, never on an old local copy. Read the new `CHANGELOG.md` sections: another agent may already have done part of the request.
+2. **Version:** take `__version__` (`pes6stealer/__init__.py`) *after* fetching and add 0.0.1. If someone pushed meanwhile, rebase again and renumber: yours = theirs + 0.0.1, your `CHANGELOG.md` section on top (it merges with `merge=union`, see `.gitattributes`; check the result).
+3. **Push right after each delivery** (small commits; `push.negotiate=true` from a shallow clone), so the other agents see it. Fetch and rebase just before pushing.
+4. On the maintainer's PC, GitHub (Desktop or git) only needs *Fetch / Pull origin* to get these changes; agents push from their own clone.
+
 ## Open items
 1. **Kit converter accuracy** (`kitconv.TEMPLATE`): the PES 6 side follows kitserver 6's "pes6" template (masks, kserv mini-kit tables, the manual's sample kit `docs/kit_badge.jpg`); the PES 2021 side was measured on a few FL kits. Not yet checked in the game: front/back split, the exact shirt top line, shorts legs and sock direction. Calibrate with real PES 6 kits of the patch (`GDB/uni/<team>/pa/all.png`). Other templates (models with the sleeve badge: socks 389-453) and numbers/name fonts (`_back`, `_chest`, `_leg` = shorts numbers, `_name`) are not converted. PES Master's mapping (`pesmaster.py`) is taken by each user at run time into `%APPDATA%\PES6Stealer\pesmaster`: never commit it (UV table, overlay, finish) to the repository.
 2. **A whole league at once.**
