@@ -2,6 +2,15 @@
 
 Every new version adds 0.0.1.
 
+## 0.0.4 (2026-11-30)
+- **Squads without FL Mod Studio**: when no tables folder is chosen, the squads are read straight from Football Life's game files (`download\data_s*.cpk`, newest first, then `Data`). The tables folder is now optional ("Use game" goes back to the game files).
+- **Kits converted to PES 6 inside the Stealer** (own converter, experimental): each FL kit becomes a kitserver kit (`pa`, `pb`, `pc`... and `ga` for goalkeepers) with `all.png` (1024x1024, "pes6" template) and `config.txt` (model 33, radar and shorts colours). The kits window shows a preview like PES 6's kit selection screen.
+  - **Steal kits > Install for <team>**: copies the kits into `GDB\uni` next to the team's current kits and points `uni\map.txt` to them (old line commented out, `map.txt.bak-<date>`).
+  - **Export kits...**: saves the PES 6 kit folders in a folder of your choice.
+  - The original PES 2021 PNGs can still be saved (Save FL PNGs...).
+- **Export squad...**: saves the FL team as a `.pes6team` package for **PES Editor AIo** (*Team > Import team...*): squad placed for the selected PES 6 team's formation, numbers, player records (abilities converted), faces/hair/boots of the players your option file already had, the PES 6 kits and the FL emblem. Your option file is not changed.
+- Window: the PES 6 settings (option file, GDB) and the Football Life ones (game folder, tables, FL option file) are now in two groups. The FL option file (`EDIT00000000`) is shown but still not read (FL's own encryption).
+
 ## 0.0.3 (2026-11-30)
 - New: **Steal kits**. For the Football Life team you choose, it finds its kits (home, away, third, goalkeeper) in FL's own `.cpk` files (and Sider's livecpk folders), shows them and saves the textures as PNG (PES 2021 format, 2048x2048) in `Documents\PES 6 Stealer\kits\<team>`. Upload them to PES Master's kit converter (button in the window) and choose PES 6.
   - The FL game folder is taken from FL Mod Studio's settings; the `.cpk` tables of contents are read once and cached.

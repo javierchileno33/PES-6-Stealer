@@ -2,7 +2,8 @@
 
 A team's kits are described by common/character0/model/character/uniform/team/<id>/<id>_DEF_<kit>[_realUni].bin
 (kits 1st, 2nd, 3rd, GK1st; ACL_ files are for continental cups). In the 120-byte "realUni" files the texture
-names are 16-byte strings at 40 (kit), 56 (_back), 72 (_chest), 88 (_leg), 104 (_name); the texture itself is
+names are 16-byte strings at 40 (kit), 56 (_back: back numbers), 72 (_chest: front numbers), 88 (_leg: shorts
+numbers), 104 (_name: letters of the name); the texture itself is
 Asset/model/character/uniform/texture/#windx11/<name>.ftex (2048x2048, PES 2021 layout: it is what kit
 converters such as PES Master's take).
 
@@ -10,12 +11,15 @@ Files are looked up like the game does: loose files of the Sider livecpk folders
 then download/data_s*.cpk (newest first), download/*.cpk, and Data/dt*.cpk (highest first).
 """
 
+import io
 import json
 import os
 import re
+import unicodedata
 
 from . import cpk
 from . import ftex
+from . import kitconv
 
 TEAM_DIR = "common/character0/model/character/uniform/team/"
 TEX_DIR = "Asset/model/character/uniform/texture/#windx11/"
@@ -218,3 +222,100 @@ def export(files, team_name, kits, out_dir, parts=True):
             im.save(f)
             saved.append(f)
     return saved, problems
+
+
+# ---------------------------------------------------------------- emblem
+
+EMBLEM = "common/render/symbol/flag/e_%06d%s.png"
+
+
+def emblem(files, team_id):
+    """The team's emblem as PNG bytes (the biggest the game has), or None."""
+    for suffix in ("_r_ll", "_r_l", "_r"):
+        b = files.read(EMBLEM % (team_id, suffix))
+        if b:
+            return b
+    return None
+
+
+# ---------------------------------------------------------------- PES 6 kits
+
+class PES6Kit:
+    """A converted kit: kitserver folder name (pa, pb, ga...), label, all.png and config.txt."""
+
+    def __init__(self, folder, label, image, config):
+        self.folder, self.label, self.image, self.config = folder, label, image, config
+
+    def png(self):
+        b = io.BytesIO()
+        self.image.save(b, "PNG")
+        return b.getvalue()
+
+    def files(self):
+        """{relative path: bytes} of the kit folder."""
+        return {self.folder + "/all.png": self.png(), self.folder + "/config.txt": self.config.encode("ascii")}
+
+
+def to_pes6(files, ks, model=33):
+    """Converts the kits that have a texture. Returns (PES6Kit list, problems)."""
+    out, problems = [], []
+    p = g = 0
+    for k in ks:
+        if not k.texture:
+            problems.append("%s: plain-colour kit in FL (no texture), not converted" % k.label)
+            continue
+        try:
+            im = texture(files, k.texture)
+        except (OSError, ValueError) as e:
+            problems.append("%s: %s" % (k.texture, e))
+            continue
+        if im is None:
+            problems.append("%s: %s.ftex is not in the game files" % (k.label, k.texture))
+            continue
+        conv = kitconv.convert(im)
+        if k.kind.startswith("GK"):
+            name, g = "g" + "abcdefgh"[g], g + 1
+        else:
+            name, p = "p" + "abcdefgh"[p], p + 1
+        out.append(PES6Kit(name, k.label, conv, kitconv.config_txt(k.label, conv, model)))
+    return out, problems
+
+
+def ascii_name(s):
+    """Accent-free name safe for folders and kitserver maps (like PES Editor AIo)."""
+    n = unicodedata.normalize("NFD", s or "")
+    n = "".join(c for c in n if not unicodedata.combining(c))
+    n = re.sub(r"[^A-Za-z0-9 ._()'&-]", "", n).strip()
+    return n or "team"
+
+
+def save_pes6(pks, folder):
+    """Writes the kit folders (pa, pb, ga...) into folder. Returns the files written."""
+    written = []
+    for k in pks:
+        for rel, data in k.files().items():
+            f = os.path.join(folder, *rel.split("/"))
+            os.makedirs(os.path.dirname(f), exist_ok=True)
+            with open(f, "wb") as fh:
+                fh.write(data)
+            written.append(f)
+    return written
+
+
+def install(gdb, kit_id, team_name, pks, stamp):
+    """Puts the kits into GDB/uni next to the team's current kits and points uni/map.txt to them
+    (the old line is commented out, map.txt.bak-<stamp> keeps the original). Returns the folder (map path)."""
+    old = gdb.mapped("uni", kit_id)
+    parent = ""
+    if old:
+        o = old.replace("/", "\\").rstrip("\\")
+        k = o.rfind("\\")
+        if k > 0:
+            parent = o[:k] + "\\"
+    base = "%s%d %s (FL)" % (parent, kit_id, ascii_name(team_name))
+    rel, n = base, 2
+    while os.path.exists(gdb.resolve("uni", rel) or ""):
+        rel, n = "%s %d" % (base, n), n + 1
+    save_pes6(pks, gdb.resolve("uni", rel) if gdb.category_dir("uni") else os.path.join(gdb.dir, "uni", rel))
+    gdb.edit_map("uni", {kit_id}, kit_id, ['%d,"%s"' % (kit_id, rel)], stamp)
+    return rel

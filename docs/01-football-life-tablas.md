@@ -5,7 +5,7 @@ Programa aparte **PES 6 Stealer** (Python): copia plantillas de SP Football Life
 ## De dónde salen los datos
 - **No del EDIT00000000 de FL.** Usa el cifrado de PES 2016-2021 (pesXdecrypter: cabecera de 320 bytes, Mersenne Twister) pero con **clave maestra propia de FL**: ninguna clave pública (PES16…PES21) lo abre. La clave estaría en `FL_2027.exe` (461 MB). Queda pendiente.
 - **Sí de las tablas de la base de datos** (`common/etc/pesdb`) que vienen dentro de los `.cpk` del juego. FL Mod Studio las desempaqueta: *5. Ajustes → Las tablas del juego → Desempaquetar* → `%APPDATA%\FL26ModStudio\tables27\common\etc\pesdb` (FL27; `tables26`/`tables` para FL26). También sirve el `common\etc\pesdb` de un mundo construido (`SiderAddons\livecpk\_FL26...`).
-- Los `.cpk` con esas tablas pesan más de 400 MB (dt12/19/30/32/33/34/40/41/44/70/90), por eso conviene la carpeta de Mod Studio.
+- Desde la 0.0.4 el Stealer las lee directo de los `.cpk` del juego (no hace falta Mod Studio): la base completa está en `download\data_s2627.cpk` (3,4 MB) y las versiones más nuevas de Player/Team/PlayerAssignment en `data_s26271/2`; se toma cada tabla del `.cpk` más nuevo que la tenga (mismo orden que el juego). La carpeta de Mod Studio queda como opción.
 - Ojo: son los datos **base** de FL. Lo que se edita dentro del juego (o con herramientas que escriben el EDIT) no está ahí.
 
 ## Formato de las tablas
@@ -94,7 +94,7 @@ Crédito: los offsets del registro de jugador y de las tablas de competición se
 - FL 2027: los pesdb principales y las texturas de kits están en `.cpk` de más de 400 MB (dt12/19/30/32/33/34/40/41/44/70/90); dt15 trae miniaturas de kits (`common/render/thumbnail/uniform/uniNNNN.dds`) y escudos; dt35 los modelos de uniforme.
 
 ## Pendiente
-- Kits (siguiente paso): `UniColor.bin` / `UniformParameter.bin` (en `tables27\common\character0\model\character\uniform\team`) y las texturas `uXXXXp1.ftex` de los `.cpk` → kits de kitserver PES 6.
+- Kits → PES 6: ver `03-kits-pes6.md`.
 - Importar una liga completa de una vez.
 - Caras (FL usa caras 3D de PES 2021: no se convierten directo a PES 6).
 - Clave del EDIT de FL.

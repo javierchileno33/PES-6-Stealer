@@ -7,7 +7,7 @@ import tempfile
 import zlib
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from pes6stealer import fl, ftex, steal  # noqa: E402
+from pes6stealer import fl, ftex, kitconv, pes6team, steal  # noqa: E402
 from pes6stealer import optionfile as O  # noqa: E402
 
 
@@ -50,6 +50,26 @@ def main():
     struct.pack_into("<IIIBBH", hdr, 64, 80, 64, len(body), 0, 0, 2)
     im = ftex.to_image(bytes(hdr) + body)
     assert im.size == (4, 4) and im.getpixel((0, 0)) == (2, 1, 0, 3)
+    # kit converter: a flat red PES 2021 texture gives a red PES 6 kit
+    from PIL import Image
+    k6 = kitconv.convert(Image.new("RGB", (256, 256), (200, 10, 20)))
+    assert k6.size == (kitconv.OUT_W, kitconv.OUT_H)
+    assert kitconv.colours(k6)[0] == (200, 10, 20)
+    assert "radar.color = C80A14" in kitconv.config_txt("Home", k6)
+    assert kitconv.mini_kit(k6).getbbox() is not None
+    # java.util.Properties escaping
+    assert pes6team._esc("Colo-Colo: 1=a") == "Colo-Colo\\: 1\\=a"
+    assert pes6team._esc("Ñuñoa") == "\\u00D1u\\u00F1oa"
+    # FL tables through a reader (like the game's .cpk files)
+
+    class Reader:
+        def read(self, inner):
+            return {"common/etc/pesdb/Team.bin": bytes(fl.T_REC)}.get(inner, b"" if "Player" in inner else None)
+
+        def where(self, inner):
+            return "test.cpk"
+    db = fl.FLDatabase(Reader())
+    assert not db.teams and db.describe() == "the game's files (test.cpk)"
     print("selftest ok")
 
 

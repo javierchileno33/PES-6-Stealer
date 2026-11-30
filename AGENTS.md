@@ -14,9 +14,11 @@ PES 6 Stealer copies squads (later kits and faces) from SP Football Life 2026/20
 | `pes6stealer/steal.py` | Plan (starting eleven, bench, numbers, matching players by name) and apply (write into the option file). |
 | `pes6stealer/cpk.py` | CRI CPK archives (table of contents, reading, CRILAYLA). |
 | `pes6stealer/ftex.py` | Fox Engine FTEX textures -> PIL image. |
-| `pes6stealer/kits.py` | FL kits: per-team kit configs, file lookup like the game (Sider livecpk, download/*.cpk, Data/*.cpk), PNG export. |
+| `pes6stealer/kits.py` | FL kits: per-team kit configs, file lookup like the game (Sider livecpk, download/*.cpk, Data/*.cpk), PNG export, emblem, conversion to PES 6 kit folders, install into GDB/uni. |
+| `pes6stealer/kitconv.py` | Own PES 2021 -> PES 6 kit texture converter (all `TEMPLATE` numbers in one dict) and the kserv-like mini-kit preview. |
+| `pes6stealer/pes6team.py` | `.pes6team` packages for PES Editor AIo (Team > Import team), built on a copy of the option file. |
 | `pes6stealer/gui.py` | The window (and the kits dialog). |
-| `tools/` | `selftest.py`, `probe.py`, `shot.py`, `shot_kits.py`, `notes.py`. |
+| `tools/` | `selftest.py`, `probe.py`, `shot.py`, `shot_kits.py`, `shot_export.py`, `notes.py`. |
 | `docs/` | Knowledge (Spanish). |
 
 ## Rules
@@ -28,9 +30,9 @@ PES 6 Stealer copies squads (later kits and faces) from SP Football Life 2026/20
 - No game files (option files, FL tables, textures) in the repository.
 
 ## Open items
-1. **Kits to PES 6 inside the Stealer**: today the PNG (PES 2021 layout) is converted with PES Master's web converter. An own converter needs a mapping of the PES 2021 texture regions (front, back, sleeves, shorts, socks) to the PES 6 kitserver layout (`docs/01-football-life-tablas.md` and PES Editor AIo's `docs/02-kitserver-gdb.md`), then writing `GDB/uni/<team>/pa`, `pb`, `ga`... with `config.txt` and the `uni/map.txt` line. Do not copy PES Master's code or data (not licensed).
-2. **Read the database tables from FL's `.cpk` files** (they are in `download/data_s*.cpk`) so FL Mod Studio is not needed for squads either.
-3. **A whole league at once.**
-4. **Faces** (FL has PES 2021 3D faces; PES 6 needs its own `.bin` faces).
-5. FL's save (`EDIT00000000`) uses a key of its own (not PES 16-21's): not read.
-6. CRILAYLA decompression follows the reference algorithm but was not tested on real data (FL's `.cpk` files are not compressed).
+1. **Kit converter accuracy** (`kitconv.TEMPLATE`): the PES 6 side follows kitserver 6's "pes6" template (masks, kserv mini-kit tables, the manual's sample kit `docs/kit_badge.jpg`); the PES 2021 side was measured on a few FL kits. Not yet checked in the game: front/back split, the exact shirt top line, shorts legs and sock direction. Calibrate with real PES 6 kits of the patch (`GDB/uni/<team>/pa/all.png`). Other templates (models with the sleeve badge: socks 389-453) and numbers/name fonts (`_back`, `_chest`, `_leg` = shorts numbers, `_name`) are not converted. Do not copy PES Master's code or data (not licensed).
+2. **A whole league at once.**
+3. **Faces** (FL has PES 2021 3D faces; PES 6 needs its own `.bin` faces).
+4. FL's option file (`EDIT00000000`) uses a key of its own (not PES 16-21's): not read. Kits and squads changed in the game live there. The key is probably in `FL_2027.exe`.
+5. CRILAYLA decompression follows the reference algorithm but was not tested on real data (FL's `.cpk` files are not compressed).
+6. Plain-colour FL kits (96-byte config, no texture) are skipped.

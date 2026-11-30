@@ -156,9 +156,15 @@ def pretty(code):
     return " ".join(w)
 
 
+PESDB = "common/etc/pesdb/"
+
+
 class FLDatabase:
-    def __init__(self, folder):
-        self.dir = folder
+    """FL squads. source: a folder with the tables (FL Mod Studio) or a kits.FLFiles (the game's .cpk files)."""
+
+    def __init__(self, source):
+        self.source = source
+        self.dir = source if isinstance(source, str) else None
         self.players = {}
         self.teams = {}
         self.countries = {}
@@ -176,9 +182,21 @@ class FLDatabase:
             pass
 
     def _table(self, name):
+        if self.dir is None:
+            b = self.source.read(PESDB + name + ".bin")
+            if b is None:
+                raise OSError("%s.bin is not in the game's files" % name)
+            return unpack(b)
         f = os.path.join(self.dir, name + ".bin")
         with open(f, "rb") as fh:
             return unpack(fh.read())
+
+    def describe(self):
+        """Where the tables come from, for the status line."""
+        if self.dir is not None:
+            return self.dir
+        w = self.source.where(PESDB + "Player.bin")
+        return "the game's files (%s)" % w if w else "the game's files"
 
     def _read_players(self, d):
         for r in range(0, len(d) - P_REC + 1, P_REC):

@@ -78,6 +78,24 @@ class Gdb:
         v = self._map(cat).get(pid)
         return v[0] if v else None
 
+    def mapped2(self, cat, pid):
+        """Second path of a map line (gloves in skins/map.txt), or None."""
+        v = self._map(cat).get(pid)
+        return v[1] if v else None
+
+    def resolve(self, cat, rel):
+        """File or folder of a map path (relative to the category folder), or None."""
+        cd = self.category_dir(cat)
+        if rel is None or cd is None:
+            return None
+        r = rel.replace("\\", os.sep).replace("/", os.sep)
+        f = os.path.join(cd, r)
+        if not os.path.exists(f):
+            t = child(cd, "textures")
+            if t is not None and os.path.exists(os.path.join(t, r)):
+                return os.path.join(t, r)
+        return f
+
     def invalidate(self):
         self._maps.clear()
 
