@@ -15,6 +15,7 @@ PES 6 Stealer copies squads (later kits and faces) from SP Football Life 2026/20
 | `pes6stealer/cpk.py` | CRI CPK archives (table of contents, reading, CRILAYLA). |
 | `pes6stealer/ftex.py` | Fox Engine FTEX textures -> PIL image. |
 | `pes6stealer/kits.py` | FL kits: per-team kit configs, file lookup like the game (Sider livecpk, download/*.cpk, Data/*.cpk), PNG export, emblem, conversion to PES 6 kit folders, install into GDB/uni. |
+| `pes6stealer/pesmaster.py` | Optional: takes PES Master's PES 6 mapping from their web converter (download or saved script) into the user's settings folder, and converts with it like the web converter. |
 | `pes6stealer/kitconv.py` | Own PES 2021 -> PES 6 kit texture converter (all `TEMPLATE` numbers in one dict) and the kserv-like mini-kit preview. |
 | `pes6stealer/pes6team.py` | `.pes6team` packages for PES Editor AIo (Team > Import team), built on a copy of the option file. |
 | `pes6stealer/gui.py` | The window (and the kits dialog). |
@@ -30,7 +31,7 @@ PES 6 Stealer copies squads (later kits and faces) from SP Football Life 2026/20
 - No game files (option files, FL tables, textures) in the repository.
 
 ## Open items
-1. **Kit converter accuracy** (`kitconv.TEMPLATE`): the PES 6 side follows kitserver 6's "pes6" template (masks, kserv mini-kit tables, the manual's sample kit `docs/kit_badge.jpg`); the PES 2021 side was measured on a few FL kits. Not yet checked in the game: front/back split, the exact shirt top line, shorts legs and sock direction. Calibrate with real PES 6 kits of the patch (`GDB/uni/<team>/pa/all.png`). Other templates (models with the sleeve badge: socks 389-453) and numbers/name fonts (`_back`, `_chest`, `_leg` = shorts numbers, `_name`) are not converted. Do not copy PES Master's code or data (not licensed).
+1. **Kit converter accuracy** (`kitconv.TEMPLATE`): the PES 6 side follows kitserver 6's "pes6" template (masks, kserv mini-kit tables, the manual's sample kit `docs/kit_badge.jpg`); the PES 2021 side was measured on a few FL kits. Not yet checked in the game: front/back split, the exact shirt top line, shorts legs and sock direction. Calibrate with real PES 6 kits of the patch (`GDB/uni/<team>/pa/all.png`). Other templates (models with the sleeve badge: socks 389-453) and numbers/name fonts (`_back`, `_chest`, `_leg` = shorts numbers, `_name`) are not converted. PES Master's mapping (`pesmaster.py`) is taken by each user at run time into `%APPDATA%\PES6Stealer\pesmaster`: never commit it (UV table, overlay, finish) to the repository.
 2. **A whole league at once.**
 3. **Faces** (FL has PES 2021 3D faces; PES 6 needs its own `.bin` faces).
 4. FL's option file (`EDIT00000000`) uses a key of its own (not PES 16-21's): not read. Kits and squads changed in the game live there. The key is probably in `FL_2027.exe`.

@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog, 
                                QDialogButtonBox, QVBoxLayout, QWidget)
 
 from . import __version__
-from . import fl, kits, kitconv, pes6team, steal
+from . import fl, kits, kitconv, pes6team, pesmaster, steal
 from . import optionfile as O
 from .gdb import Gdb, auto_gdb
 
@@ -24,11 +24,15 @@ APP = "PES 6 Stealer"
 
 # ---------------------------------------------------------------- settings
 
-def settings_file():
+def settings_dir():
     base = os.environ.get("APPDATA") or os.path.join(os.path.expanduser("~"), ".config")
     d = os.path.join(base, "PES6Stealer")
     os.makedirs(d, exist_ok=True)
-    return os.path.join(d, "settings.json")
+    return d
+
+
+def settings_file():
+    return os.path.join(settings_dir(), "settings.json")
 
 
 def load_settings():
@@ -585,10 +589,25 @@ class Stealer(QMainWindow):
             return None
         return files, t, ks
 
+    def converter_name(self):
+        """"pesmaster" (when its mapping was taken) or "own"."""
+        c = self.settings.get("converter", "pesmaster")
+        if c == "pesmaster" and not pesmaster.available(settings_dir()):
+            return "own"
+        return c
+
+    def converter(self):
+        if self.converter_name() == "pesmaster":
+            return lambda im: pesmaster.convert(im, settings_dir())
+        return kitconv.convert
+
+    def converter_label(self):
+        return "PES Master's mapping" if self.converter_name() == "pesmaster" else "PES 6 Stealer's own mapping"
+
     def convert_kits(self, files, ks):
         QApplication.setOverrideCursor(Qt.WaitCursor)
         try:
-            return kits.to_pes6(files, ks)
+            return kits.to_pes6(files, ks, converter=self.converter())
         finally:
             QApplication.restoreOverrideCursor()
 
@@ -623,9 +642,10 @@ class Stealer(QMainWindow):
         except OSError as e:
             QMessageBox.critical(self, "Export kits", "Error: %s" % e)
             return
-        msg = ("%d kits of %s saved in\n%s\n\n(%s). Copy the team folder into GDB\\uni and point "
+        msg = ("%d kits of %s saved in\n%s\n\n(%s; %s). Copy the team folder into GDB\\uni and point "
                "uni\\map.txt to it, or use Steal kits to do it for a PES 6 team."
-               % (len(pks), t.name, folder, ", ".join("%s = %s" % (k.folder, k.label) for k in pks)))
+               % (len(pks), t.name, folder, ", ".join("%s = %s" % (k.folder, k.label) for k in pks),
+                  self.converter_label()))
         if problems:
             msg += "\n\n" + "\n".join(problems)
         done(self, "Export kits", msg, folder if written else None)
@@ -667,7 +687,8 @@ class Stealer(QMainWindow):
             QApplication.restoreOverrideCursor()
         msg = ("%s\n\nSaved %s.\nIn PES Editor AIo: select a team, then Team > Import team... and choose "
                "this file. Your option file here was not changed.\n\nThe squad is placed for the formation "
-               "of %s (the PES 6 team selected here)." % (rep, f, O.team_name(self.of, self.plan.li, self.gdb)))
+               "of %s (the PES 6 team selected here). Kits: %s."
+               % (rep, f, O.team_name(self.of, self.plan.li, self.gdb), self.converter_label()))
         if problems:
             msg += "\n\n" + "\n".join(problems)
         done(self, "Export squad", msg, os.path.dirname(f))
@@ -797,53 +818,63 @@ class KitsDialog(QDialog):
         self.files, self.team, self.ks = files, team, ks
         self.setWindowTitle("Kits of %s (Football Life)" % team.name)
         v = QVBoxLayout(self)
-        row = QHBoxLayout()
+
+        conv_row = QHBoxLayout()
+        conv_row.addWidget(QLabel("Converter:"))
+        self.conv = QComboBox()
+        self.conv.addItem("PES Master's mapping", "pesmaster")
+        self.conv.addItem("PES 6 Stealer's own mapping", "own")
+        conv_row.addWidget(self.conv)
+        self.get_pm = QPushButton("Get PES Master's mapping...")
+        self.get_pm.setToolTip("Takes the PES 6 mapping of PES Master's web kit converter (UV table, overlay and "
+                               "finish) and keeps it on this computer, in the settings folder.")
+        conv_row.addWidget(self.get_pm)
+        self.conv_info = QLabel()
+        conv_row.addWidget(self.conv_info, 1)
+        v.addLayout(conv_row)
+
+        self.row = QHBoxLayout()
+        self.cards = []
+        for k in ks:
+            box = QVBoxLayout()
+            pics = QHBoxLayout()
+            pic = QLabel()
+            pic.setFixedSize(180, 180)
+            pic.setAlignment(Qt.AlignCenter)
+            pic.setStyleSheet("background:#2b2b2b; color:#ddd")
+            pics.addWidget(pic)
+            mini = QLabel()
+            mini.setFixedSize(130, 180)
+            mini.setAlignment(Qt.AlignCenter)
+            mini.setStyleSheet("background:#3c6e3c; color:#ddd")
+            pics.addWidget(mini)
+            box.addLayout(pics)
+            lab = QLabel()
+            lab.setAlignment(Qt.AlignCenter)
+            box.addWidget(lab)
+            self.row.addLayout(box)
+            self.cards.append((k, pic, mini, lab))
+        v.addLayout(self.row)
         QApplication.setOverrideCursor(Qt.WaitCursor)
         try:
-            self.pks, self.problems = kits.to_pes6(files, ks)
-            by_label = {k.label: k for k in self.pks}
-            for k in ks:
-                box = QVBoxLayout()
-                pics = QHBoxLayout()
-                pic = QLabel()
-                pic.setFixedSize(180, 180)
-                pic.setAlignment(Qt.AlignCenter)
-                pic.setStyleSheet("background:#2b2b2b; color:#ddd")
-                pk = by_label.get(k.label)
-                if k.texture:
-                    try:
-                        im = kits.texture(files, k.texture)
-                    except (OSError, ValueError) as e:
-                        im = None
-                        pic.setText("Could not read\n%s" % e)
-                    if im is not None:
-                        pic.setPixmap(pil_pixmap(im.resize((180, 180))))
-                    elif not pic.text():
-                        pic.setText("%s.ftex\nis not in the game files" % k.texture)
-                else:
+            for k, pic, mini, lab in self.cards:
+                if not k.texture:
                     pic.setText("Plain-colour kit\n(no texture)")
-                pics.addWidget(pic)
-                mini = QLabel()
-                mini.setFixedSize(130, 180)
-                mini.setAlignment(Qt.AlignCenter)
-                mini.setStyleSheet("background:#3c6e3c")
-                if pk is not None:
-                    m = kitconv.mini_kit(pk.image, 1)
-                    mini.setPixmap(pil_pixmap(m).scaled(124, 176, Qt.KeepAspectRatio, Qt.SmoothTransformation))
-                pics.addWidget(mini)
-                box.addLayout(pics)
-                lab = QLabel("<b>%s</b>%s<br>%s" % (k.label, " &rarr; " + pk.folder if pk else "", k.texture or "-"))
-                lab.setAlignment(Qt.AlignCenter)
-                box.addWidget(lab)
-                row.addLayout(box)
+                    continue
+                try:
+                    im = kits.texture(files, k.texture)
+                except (OSError, ValueError) as e:
+                    im = None
+                    pic.setText("Could not read\n%s" % e)
+                if im is not None:
+                    pic.setPixmap(pil_pixmap(im.resize((180, 180))))
+                elif not pic.text():
+                    pic.setText("%s.ftex\nis not in the game files" % k.texture)
         finally:
             QApplication.restoreOverrideCursor()
-        v.addLayout(row)
-        info = QLabel("Left: the FL texture (PES 2021, 2048x2048). Right: the PES 6 kit made from it "
-                      "(all.png 1024x1024 for kitserver, \"pes6\" template, model 33; experimental), seen like "
-                      "the kit selection screen. Numbers and name letters stay the game's.")
-        info.setWordWrap(True)
-        v.addWidget(info)
+        self.info = QLabel()
+        self.info.setWordWrap(True)
+        v.addWidget(self.info)
 
         li = parent.pes_li()
         self.li = li if parent.of is not None else None
@@ -853,8 +884,7 @@ class KitsDialog(QDialog):
         f = self.install.font()
         f.setBold(True)
         self.install.setFont(f)
-        self.install.setEnabled(bool(self.pks) and target is not None and parent.gdb is not None
-                                and parent.gdb.ok())
+        self.can_install = target is not None and parent.gdb is not None and parent.gdb.ok()
         if parent.gdb is None or not parent.gdb.ok():
             self.install.setToolTip("Choose the PES 6 kitserver GDB folder first.")
         elif target is None:
@@ -862,22 +892,104 @@ class KitsDialog(QDialog):
         else:
             self.install.setToolTip("Copies pa, pb, ga... into GDB\\uni and points uni\\map.txt to them for "
                                     "%s (the old line is commented out, map.txt.bak keeps the original)." % target)
-        save6 = QPushButton("Save PES 6 kits...")
-        save6.setEnabled(bool(self.pks))
+        self.save6 = QPushButton("Save PES 6 kits...")
         savefl = QPushButton("Save FL PNGs...")
-        savefl.setToolTip("The original PES 2021 textures (for PES Master's converter or an editor).")
-        conv = QPushButton("PES Master converter")
+        savefl.setToolTip("The original PES 2021 textures (for PES Master's web converter or an editor).")
+        web = QPushButton("PES Master web converter")
         close = QPushButton("Close")
-        for w in (self.install, save6, savefl, conv):
+        for w in (self.install, self.save6, savefl, web):
             bb.addWidget(w)
         bb.addStretch(1)
         bb.addWidget(close)
         v.addLayout(bb)
         self.install.clicked.connect(self.do_install)
-        save6.clicked.connect(lambda: (self.accept(), parent.do_export_kits()))
+        self.save6.clicked.connect(lambda: (self.accept(), parent.do_export_kits()))
         savefl.clicked.connect(self.do_save_fl)
-        conv.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(self.CONVERTER)))
+        web.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(self.CONVERTER)))
         close.clicked.connect(self.accept)
+        self.get_pm.clicked.connect(self.get_mapping)
+        self.conv.blockSignals(True)
+        self.conv.setCurrentIndex(0 if parent.converter_name() == "pesmaster" else 1)
+        self.conv.blockSignals(False)
+        self.conv.currentIndexChanged.connect(self.converter_changed)
+        self.refresh()
+
+    def converter_changed(self):
+        p = self.parent()
+        want = self.conv.currentData()
+        if want == "pesmaster" and not pesmaster.available(settings_dir()):
+            if not self.get_mapping():
+                self.conv.blockSignals(True)
+                self.conv.setCurrentIndex(1)
+                self.conv.blockSignals(False)
+                return
+        p.settings["converter"] = want
+        save_settings(p.settings)
+        self.refresh()
+
+    def get_mapping(self):
+        """Downloads (or loads from a saved copy of the script) PES Master's mapping. True when done."""
+        box = QMessageBox(self)
+        box.setWindowTitle("PES Master's mapping")
+        box.setText("PES 6 Stealer can take the PES 6 mapping of PES Master's web kit converter and keep it on "
+                    "this computer (it is not part of the program).\n\nDownload it now from pesmaster.com, or "
+                    "load the converter's script (index.*.js) that you saved yourself?")
+        dl = box.addButton("Download", QMessageBox.AcceptRole)
+        fl_ = box.addButton("Load file...", QMessageBox.ActionRole)
+        box.addButton(QMessageBox.Cancel)
+        box.exec()
+        b = box.clickedButton()
+        try:
+            if b is dl:
+                QApplication.setOverrideCursor(Qt.WaitCursor)
+                try:
+                    rep = pesmaster.download(settings_dir())
+                finally:
+                    QApplication.restoreOverrideCursor()
+            elif b is fl_:
+                f, _ = QFileDialog.getOpenFileName(self, "PES Master converter script (index.*.js) or UV table",
+                                                   os.path.join(os.path.expanduser("~"), "Downloads"))
+                if not f:
+                    return False
+                rep = pesmaster.load_file(settings_dir(), f)
+            else:
+                return False
+        except (OSError, ValueError) as e:
+            QMessageBox.warning(self, "PES Master's mapping", "Could not get it: %s" % e)
+            return False
+        p = self.parent()
+        p.settings["converter"] = "pesmaster"
+        save_settings(p.settings)
+        self.conv.blockSignals(True)
+        self.conv.setCurrentIndex(0)
+        self.conv.blockSignals(False)
+        QMessageBox.information(self, "PES Master's mapping", "Mapping taken: %s.\nKept in %s"
+                                % (rep, pesmaster.folder(settings_dir())))
+        self.refresh()
+        return True
+
+    def refresh(self):
+        """Converts the kits with the chosen converter and shows them."""
+        p = self.parent()
+        have = pesmaster.available(settings_dir())
+        i = pesmaster.info(settings_dir())
+        self.get_pm.setText("Update PES Master's mapping..." if have else "Get PES Master's mapping...")
+        self.conv_info.setText(("<small>PES Master's mapping taken %s</small>" % i.get("date", "")).replace(" </", "</")
+                               if have else "<small>PES Master's mapping not taken yet</small>")
+        self.pks, self.problems = p.convert_kits(self.files, self.ks)
+        by_label = {k.label: k for k in self.pks}
+        for k, pic, mini, lab in self.cards:
+            pk = by_label.get(k.label)
+            mini.clear()
+            if pk is not None:
+                m = kitconv.mini_kit(pk.image, 1)
+                mini.setPixmap(pil_pixmap(m).scaled(124, 176, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+            lab.setText("<b>%s</b>%s<br>%s" % (k.label, " &rarr; " + pk.folder if pk else "", k.texture or "-"))
+        self.install.setEnabled(bool(self.pks) and self.can_install)
+        self.save6.setEnabled(bool(self.pks))
+        self.info.setText("Left: the FL texture (PES 2021, 2048x2048). Right: the PES 6 kit made from it with %s "
+                          "(all.png 1024x1024 for kitserver, model 33), seen like the kit selection screen. "
+                          "Numbers and name letters stay the game's." % p.converter_label())
 
     def do_install(self):
         p = self.parent()

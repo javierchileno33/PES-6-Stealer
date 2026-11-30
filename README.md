@@ -18,7 +18,7 @@ Get `PES6.Stealer.<version>.exe` from **[Releases](../../releases)** and double-
 2. On the left, choose the league and the Football Life team. The PES 6 team with the same name is selected on the right (choose another one if you want).
 3. Check the squad in the middle: the first 11 are the starters, placed for the PES 6 team's formation; the last column says which players are already in your option file.
 4. **Steal squad**, then **Save option file**. The first save keeps a copy of the original (`KONAMI-WIN32PES6OPT.bak-<date>`).
-5. **Steal kits** shows the FL team's kits next to the PES 6 kits made from them; **Install for <team>** puts them in `GDB\uni` and points `uni\map.txt` to them (with a backup). The original PNGs can be saved too.
+5. **Steal kits** shows the FL team's kits next to the PES 6 kits made from them (the first time, press *Get PES Master's mapping...* to convert like PES Master's web converter); **Install for <team>** puts them in `GDB\uni` and points `uni\map.txt` to them (with a backup). The original PNGs can be saved too.
 6. **Export kits...** saves the PES 6 kit folders (`pa`, `pb`, `ga`... with `all.png` and `config.txt`); **Export squad...** saves a `.pes6team` package (squad, kits, emblem, faces of the players you already had) for **PES Editor AIo**: *Team > Import team...*. Exports do not change your option file.
 
 ## What it does
@@ -29,7 +29,7 @@ Get `PES6.Stealer.<version>.exe` from **[Releases](../../releases)** and double-
 
 ## Limits
 - It reads FL's database and kits as the game files have them (with Sider's livecpk folders). Changes stored only in FL's option file (`EDIT00000000`: squads or kits edited in the game) are not read: that file uses its own encryption key.
-- The kit converter is new and experimental: the PES 6 side is kitserver 6's "pes6" template (model 33); numbers and name letters stay the game's. If a part looks wrong in the game, please report it with a screenshot. Faces: not yet.
+- Kits are converted with PES Master's mapping when you take it (*Steal kits > Get PES Master's mapping...*: it is downloaded from pesmaster.com to your computer, it does not come with the program) or with the Stealer's own mapping (experimental: kitserver 6's "pes6" template, model 33). Numbers and name letters stay the game's. Faces: not yet.
 
 ## Run from source
 ```
@@ -44,5 +44,5 @@ Every push to `main` runs `.github/workflows/release.yml` on Windows: when the v
 ## Credits and licence
 - GPL v3. The option file code is a Python port of **PES Editor 6.1.1** (Compulsion) / [PES Editor AIo](https://github.com/javierchileno33/PES-6-Editor--AIo-2027-).
 - The layout of FL's player record and competition tables was learned from **FL Mod Studio** (Matozanato and the FL Mod Studio team; free licence, parts MIT) and checked against the data.
-- The PES 6 kit layout was learned from **kitserver 6** (Juce and Robbie): its kit masks, mini-kit tables and manual (they do not endorse this program). The PES 2021 side was measured on FL's own kits. PES Master's converter was not used for it.
+- The PES 6 kit layout was learned from **kitserver 6** (Juce and Robbie): its kit masks, mini-kit tables and manual (they do not endorse this program). The PES 2021 side was measured on FL's own kits. PES Master's converter was not used for it. The optional PES Master mapping belongs to the **PES Master** team; the Stealer only reads it from their public converter on the user's computer.
 - An AI (Claude, by Anthropic) wrote it together with javierchileno33.

@@ -13,7 +13,7 @@ kserv (src/kserv_std.cpp) and the sample kit of its manual (docs/kit_badge.jpg):
 
 The PES 2021 side (2048x2048) was measured on FL kits: front of the shirt in the middle of the lower
 half (neck up), back in the middle of the upper half (upside down), sleeves in the upper corners
-(cuffs at the outer edges), socks below them, shorts legs in the lower corners (hems at the outer
+(cuffs at the outer edges), socks below them (upside down: the top of the sock is their lower edge), shorts legs in the lower corners (hems at the outer
 edges), collar at the bottom.
 
 Every number of the mapping is in TEMPLATE below, so the mapping can be tuned without touching code.
@@ -39,8 +39,8 @@ TEMPLATE = {
     "sleeve_r": ((2048.0, 1382.0), (154.0, 589.0)),
     "leg_l": ((600.0, 0.0), (1165.0, 1920.0), 1565.0),           # x waist -> hem, y round, outer side
     "leg_r": ((1448.0, 2048.0), (1165.0, 1920.0), 1565.0),
-    "sock_l": ((590.0, 1160.0), (0.0, 461.0)),                   # y top -> foot, x round
-    "sock_r": ((590.0, 1160.0), (2048.0, 1587.0)),
+    "sock_l": ((1160.0, 590.0), (0.0, 461.0)),                   # y top -> foot, x round
+    "sock_r": ((1160.0, 590.0), (2048.0, 1587.0)),
 }
 
 

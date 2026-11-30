@@ -2,6 +2,11 @@
 
 Every new version adds 0.0.1.
 
+## 0.0.5 (2026-11-30)
+- Kits can be converted with **PES Master's mapping**: *Steal kits > Get PES Master's mapping...* downloads the PES 6 mapping of PES Master's web kit converter (UV table, overlay and finish images) from pesmaster.com, or loads it from a copy of the converter's script you saved, and keeps it in `%APPDATA%\PES6Stealer\pesmaster`. The conversion then works like the web converter (triangles, edge filling, shirt colour, overlay, finish). It is not part of the program: each user takes it on their own computer.
+- *Converter* choice in the kits window (PES Master's mapping or the Stealer's own); Export kits, Export squad and Install use the one chosen. With the mapping taken, it is the default.
+- Own converter: socks the right way up.
+
 ## 0.0.4 (2026-11-30)
 - **Squads without FL Mod Studio**: when no tables folder is chosen, the squads are read straight from Football Life's game files (`download\data_s*.cpk`, newest first, then `Data`). The tables folder is now optional ("Use game" goes back to the game files).
 - **Kits converted to PES 6 inside the Stealer** (own converter, experimental): each FL kit becomes a kitserver kit (`pa`, `pb`, `pc`... and `ga` for goalkeepers) with `all.png` (1024x1024, "pes6" template) and `config.txt` (model 33, radar and shorts colours). The kits window shows a preview like PES 6's kit selection screen.

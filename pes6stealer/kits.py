@@ -256,8 +256,10 @@ class PES6Kit:
         return {self.folder + "/all.png": self.png(), self.folder + "/config.txt": self.config.encode("ascii")}
 
 
-def to_pes6(files, ks, model=33):
-    """Converts the kits that have a texture. Returns (PES6Kit list, problems)."""
+def to_pes6(files, ks, model=33, converter=None):
+    """Converts the kits that have a texture (converter: PIL image -> PES 6 all.png; default the
+    Stealer's own). Returns (PES6Kit list, problems)."""
+    converter = converter or kitconv.convert
     out, problems = [], []
     p = g = 0
     for k in ks:
@@ -272,7 +274,7 @@ def to_pes6(files, ks, model=33):
         if im is None:
             problems.append("%s: %s.ftex is not in the game files" % (k.label, k.texture))
             continue
-        conv = kitconv.convert(im)
+        conv = converter(im)
         if k.kind.startswith("GK"):
             name, g = "g" + "abcdefgh"[g], g + 1
         else:

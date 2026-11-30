@@ -1,6 +1,13 @@
 # Kits: de Football Life (PES 2021) a PES 6 (kitserver)
 
-Conversor propio (`pes6stealer/kitconv.py`). No usa el mapeo de PES Master (su blog dice que las configuraciones del conversor son de ellos; no tiene licencia). Todos los números están en `kitconv.TEMPLATE`.
+Dos conversores (se elige en la ventana de kits):
+- **Mapeo de PES Master** (`pes6stealer/pesmaster.py`, desde la 0.0.5): el programa lo baja de pesmaster.com (o lo lee de una copia del script del conversor que guardó el usuario) a `%APPDATA%\PES6Stealer\pesmaster`. No va en el repositorio.
+- **Mapeo propio** (`pes6stealer/kitconv.py`): todos los números en `kitconv.TEMPLATE`.
+
+### Cómo funciona el conversor web de PES Master (`dist/index.*.js`)
+- Lista de juegos `{name, gameName, finish, overlay, model, settings, uvs, ratio}`; "PES 6": `finish_pes6.png`, `overlay_pes6.png` (512×512; opción "Tight": `overlay_pes6_tight.png`), `ratio 1` (salida cuadrada, 512/1024/2048). "PES 6 (Legacy)" usa recortes de rectángulos en vez de UV.
+- Tabla UV: texto, una línea por vértice `x y u v` (2.667 líneas = 889 triángulos sin índice): `x, y` = posición en la textura PES 6 (0–1, y hacia arriba), `u, v` = punto de la textura PES 2021 (0–1, v hacia arriba). Se dibuja con three.js en una cámara ortográfica.
+- Después: 10 pasadas rellenando pixeles vacíos con el promedio de sus vecinos; fondo = color de la textura PES 2021 en (0,641; 0,89) (bajo el cuello); overlay multiplicado; finish encima (alfa).
 
 ## Dónde están los kits en FL
 - Config por equipo: `common/character0/model/character/uniform/team/<id>/<id>_DEF_<1st|2nd|3rd|GK1st>_realUni.bin` (120 B). Nombres de textura (16 B ASCII): +40 kit, +56 `_back` (números de la espalda, 2048×256, 10 dígitos), +72 `_chest` (números del pecho), +88 `_leg` (**números del short**, no las medias), +104 `_name` (letras A–Z y punto, 2048×512, 2 filas de 14). Config de 96 B = kit de color liso sin textura.
@@ -13,7 +20,7 @@ Conversor propio (`pes6stealer/kitconv.py`). No usa el mapeo de PES Master (su b
 | Frente de la camiseta | x 610–1440, y 930 (hombros) – 1860 (ruedo) | derecho |
 | Espalda | x 666–1382, y 13 (ruedo) – 930 (hombros) | girada 180° |
 | Mangas | x 0–666 (izq.) y 1382–2048 (der.), y 154–589 | puño en el borde exterior; la línea de arriba de la manga al medio (y ≈ 371) |
-| Medias | x 0–461 y 1587–2048, y 590 (arriba) – 1160 (pie) | logos derechos |
+| Medias | x 0–461 y 1587–2048, y 1160 (arriba) – 590 (pie) | al revés |
 | Short | x 0–600 y 1448–2048, y 1165–1920 | cintura hacia el centro, ruedo en el borde exterior; costado exterior en y ≈ 1565, frente hacia +y |
 | Cuello | x 640–1400, y 1870–2048 | |
 | Arriba a la izquierda / derecha | muestras de color / marca de PES Master | no se usan |
