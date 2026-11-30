@@ -7,7 +7,7 @@ import tempfile
 import zlib
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from pes6stealer import fl, ftex, kitconv, pes6team, steal  # noqa: E402
+from pes6stealer import fl, fledit, ftex, kitconv, pes6team, steal  # noqa: E402
 from pes6stealer import optionfile as O  # noqa: E402
 
 
@@ -70,6 +70,24 @@ def main():
             return "test.cpk"
     db = fl.FLDatabase(Reader())
     assert not db.teams and db.describe() == "the game's files (test.cpk)"
+    # Mersenne Twister: mt19937ar's reference output for init_by_array(0x123, 0x234, 0x345, 0x456)
+    ref_mt = fledit._MT([0x123, 0x234, 0x345, 0x456]).words(1000)
+    assert ref_mt[:3].tolist() == [1067595299, 955945823, 477289528] and int(ref_mt[-1]) == 3460025646
+    # FL option file: the key stream matches pesXdecrypter's loop, and it is its own inverse
+    key = bytes((i * 37 + 11) & 255 for i in range(64))
+    blob = bytes(range(256)) * 9 + b"xyz"
+    enc = fledit.crypt_stream(key, blob)
+    assert fledit.crypt_stream(key, enc) == blob
+    import numpy as np
+    mt = fledit._MT(list(struct.unpack("<16I", key)))
+    w = [int(x) for x in mt.words(4 + 3)]
+    c0, c1, c2, c3 = w[:4]
+    ref = []
+    for c4 in w[4:]:
+        ref.append(c4 ^ c3 ^ c2 ^ c1 ^ c0)
+        c0, c1, c2, c3 = fledit._r32(c1, 15), fledit._l32(c2, 11), fledit._l32(c3, 7), fledit._r32(c4, 13)
+    got = np.frombuffer(fledit.crypt_stream(key, bytes(12)), dtype=np.uint32).tolist()
+    assert got == ref, "key stream"
     print("selftest ok")
 
 

@@ -277,6 +277,30 @@ class FLDatabase:
                 names.add(n)
         self.leagues = sorted(names) + ["National teams", "Other teams"]
 
+    def apply_edit(self, edit):
+        """Takes the squads and team names of FL's option file (fledit.FLEdit): what the game uses after
+        changes made in the game or by tools that write that file. Returns (teams changed, players
+        that are not in the database and were left out)."""
+        changed, missing = 0, 0
+        for tid, sq in edit.squads.items():
+            t = self.teams.get(tid)
+            if t is None:
+                continue
+            new = []
+            for k, (pid, num) in enumerate(sq):
+                if pid in self.players:
+                    new.append((k, (num - 1) & 1023, pid))
+                else:
+                    missing += 1
+            name = edit.teams.get(tid) or ""
+            if len(name.strip(" -.")) < 2:      # placeholders ("-") of generic teams
+                name = t.name
+            if sorted((p, n) for _, n, p in new) != sorted((p, n) for _, n, p in t.squad) or name != t.name:
+                changed += 1
+            t.squad = new
+            t.name = name
+        return changed, missing
+
     def teams_of(self, league=None):
         l = [t for t in self.teams.values() if league is None or t.league == league]
         return sorted(l, key=lambda t: t.name.lower())

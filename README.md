@@ -28,7 +28,7 @@ Get `PES6.Stealer.<version>.exe` from **[Releases](../../releases)** and double-
 - Optional: rename the PES 6 club to the FL name.
 
 ## Limits
-- It reads FL's database and kits as the game files have them (with Sider's livecpk folders). Changes stored only in FL's option file (`EDIT00000000`: squads or kits edited in the game) are not read: that file uses its own encryption key.
+- Squads: from FL's database, and from FL's option file (`EDIT00000000`) when you give its key (*Key...*: a 64-byte key file or the `decrypter21.exe` modified for FL 2027). Players created or edited in the game (not in the database) are not read yet. Kits are not in the option file: they come from the game files and Sider's livecpk folders.
 - Kits are converted with PES Master's mapping when you take it (*Steal kits > Get PES Master's mapping...*: it is downloaded from pesmaster.com to your computer, it does not come with the program) or with the Stealer's own mapping (experimental: kitserver 6's "pes6" template, model 33). Numbers and name letters stay the game's. Faces: not yet.
 
 ## Run from source
@@ -45,4 +45,5 @@ Every push to `main` runs `.github/workflows/release.yml` on Windows: when the v
 - GPL v3. The option file code is a Python port of **PES Editor 6.1.1** (Compulsion) / [PES Editor AIo](https://github.com/javierchileno33/PES-6-Editor--AIo-2027-).
 - The layout of FL's player record and competition tables was learned from **FL Mod Studio** (Matozanato and the FL Mod Studio team; free licence, parts MIT) and checked against the data.
 - The PES 6 kit layout was learned from **kitserver 6** (Juce and Robbie): its kit masks, mini-kit tables and manual (they do not endorse this program). The PES 2021 side was measured on FL's own kits. PES Master's converter was not used for it. The optional PES Master mapping belongs to the **PES Master** team; the Stealer only reads it from their public converter on the user's computer.
+- FL's option file is decrypted with the algorithm of **pesXdecrypter** (the 4chan Cup, public domain); its layout follows **4ccEditor** (the 4chan Cup). FL's key is not included: the user provides it (the modified decrypter for FL 2027 is by Devil Cold52's tools' community).
 - An AI (Claude, by Anthropic) wrote it together with javierchileno33.

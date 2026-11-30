@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog, 
                                QDialogButtonBox, QVBoxLayout, QWidget)
 
 from . import __version__
-from . import fl, kits, kitconv, pes6team, pesmaster, steal
+from . import fl, fledit, kits, kitconv, pes6team, pesmaster, steal
 from . import optionfile as O
 from .gdb import Gdb, auto_gdb
 
@@ -49,16 +49,6 @@ def save_settings(s):
             json.dump(s, f, indent=1, ensure_ascii=False)
     except OSError:
         pass
-
-
-def find_fl_save():
-    """FL's option file (EDIT00000000) in Documents\\SPGAME, newest game first, or None."""
-    docs = os.path.join(os.path.expanduser("~"), "Documents", "SPGAME", "Football Life")
-    for y in ("2027", "2026"):
-        f = os.path.join(docs, y, "save", "EDIT00000000")
-        if os.path.isfile(f):
-            return f
-    return None
 
 
 def guess_gdb(of_path):
@@ -213,9 +203,13 @@ class Stealer(QMainWindow):
         self.save_field = QLineEdit()
         self.save_field.setReadOnly(True)
         self.save_field.setToolTip("FL's option file (Documents\\SPGAME\\Football Life\\2027\\save\\"
-                                   "EDIT00000000). Kits and squads edited in the game are kept there. It is "
-                                   "encrypted with a key of FL's own that PES 6 Stealer cannot read yet.")
+                                   "EDIT00000000): squads and team names as the game has them after your changes. "
+                                   "It is encrypted with FL's own key: give it once with Key... (a 64-byte key "
+                                   "file or the decrypter21.exe modified for Football Life 2027).")
         b_game, b_fl, b_save = QPushButton("Browse..."), QPushButton("Browse..."), QPushButton("Browse...")
+        b_key = QPushButton("Key...")
+        b_key.setToolTip("FL's key for its option file: a 64-byte key file or the decrypter21.exe modified "
+                         "for Football Life 2027. It is kept in PES 6 Stealer's settings folder.")
         b_fl_clear = QPushButton("Use game")
         b_fl_clear.setToolTip("Forget the tables folder and read the squads from the game files.")
         for r, (lab, field, btn) in enumerate((("Game folder:", self.game_field, b_game),
@@ -225,6 +219,7 @@ class Stealer(QMainWindow):
             gridf.addWidget(field, r, 1)
             gridf.addWidget(btn, r, 2)
         gridf.addWidget(b_fl_clear, 1, 3)
+        gridf.addWidget(b_key, 2, 3)
         top.addWidget(g6, 1)
         top.addWidget(gf, 1)
         root.addLayout(top)
@@ -311,6 +306,7 @@ class Stealer(QMainWindow):
         b_gdb.clicked.connect(self.choose_gdb)
         b_game.clicked.connect(self.choose_game)
         b_save.clicked.connect(self.choose_fl_save)
+        b_key.clicked.connect(self.choose_fl_key)
         b_fl_clear.clicked.connect(self.use_game_tables)
         self.kits_btn.clicked.connect(self.do_kits)
         self.export_kits_btn.clicked.connect(self.do_export_kits)
@@ -329,7 +325,8 @@ class Stealer(QMainWindow):
         g = self.settings.get("game") or kits.mod_studio_game()
         if g and os.path.isdir(g):
             self.game_field.setText(g)
-        self.show_fl_save(self.settings.get("flSave") or find_fl_save())
+        self.edit = None
+        self.load_edit()
         d = self.settings.get("tables")
         folder = fl.pesdb_in(d) if d else None
         if folder is None and d is None and not self.game_field.text():
@@ -483,6 +480,11 @@ class Stealer(QMainWindow):
             return
         finally:
             QApplication.restoreOverrideCursor()
+        edit_note = ""
+        if self.edit is not None:
+            changed, missing = self.db.apply_edit(self.edit)
+            edit_note = " FL option file: %d teams differ from the database%s." % (
+                changed, ", %d of its players are not in it" % missing if missing else "")
         if folder is not None:
             self.settings["tables"] = os.path.abspath(source)
             save_settings(self.settings)
@@ -495,18 +497,45 @@ class Stealer(QMainWindow):
         self.league.addItems(self.db.leagues)
         self.league.blockSignals(False)
         self.fill_fl()
-        self.fl_status = ("Football Life: %d players, %d teams (from %s)."
-                          % (len(self.db.players), len(self.db.teams), self.db.describe()))
+        self.fl_status = ("Football Life: %d players, %d teams (from %s).%s"
+                          % (len(self.db.players), len(self.db.teams), self.db.describe(), edit_note))
         self.status.setText(self.fl_status)
 
-    def show_fl_save(self, path):
-        if not path or not os.path.isfile(path):
+    def edit_path(self):
+        p = self.settings.get("flSave")
+        return p if p and os.path.isfile(p) else fledit.default_path()
+
+    def key_file(self):
+        return os.path.join(settings_dir(), "fl_key.bin")
+
+    def load_edit(self):
+        """Reads FL's option file when its key is known; shows what happened."""
+        self.edit = None
+        path = self.edit_path()
+        if not path:
             self.save_field.setText("")
             self.save_field.setPlaceholderText("not found (Documents\\SPGAME\\Football Life\\2027\\save)")
             return
-        st = os.stat(path)
-        self.save_field.setText("%s   (%s, encrypted: not readable yet)"
-                                % (path, time.strftime("%Y-%m-%d", time.localtime(st.st_mtime))))
+        when = time.strftime("%Y-%m-%d", time.localtime(os.stat(path).st_mtime))
+        key = None
+        try:
+            with open(self.key_file(), "rb") as f:
+                key = f.read()
+        except OSError:
+            pass
+        if key is None:
+            self.save_field.setText("%s   (%s; encrypted: give FL's key with Key...)" % (path, when))
+            return
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            self.edit = fledit.load(path, key)
+        except (OSError, ValueError) as e:
+            self.save_field.setText("%s   (%s; could not read it: %s)" % (path, when, e))
+            return
+        finally:
+            QApplication.restoreOverrideCursor()
+        self.save_field.setText("%s   (%s; %d teams, %d edited players)"
+                                % (path, when, len(self.edit.teams), self.edit.edited_players))
 
     def choose_fl_save(self):
         start = os.path.join(os.path.expanduser("~"), "Documents", "SPGAME")
@@ -514,7 +543,45 @@ class Stealer(QMainWindow):
         if f:
             self.settings["flSave"] = f
             save_settings(self.settings)
-            self.show_fl_save(f)
+            self.load_edit()
+            self.reload_fl()
+
+    def choose_fl_key(self):
+        path = self.edit_path()
+        if not path:
+            QMessageBox.warning(self, APP, "Choose FL's option file (EDIT00000000) first.")
+            return
+        f, _ = QFileDialog.getOpenFileName(self, "FL's key: a 64-byte key file or the decrypter21.exe for FL 2027",
+                                           os.path.join(os.path.expanduser("~"), "Downloads"))
+        if not f:
+            return
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            with open(f, "rb") as fh:
+                blob = fh.read()
+            with open(path, "rb") as fh:
+                raw = fh.read()
+            key = fledit.find_key(blob, raw)
+        except OSError as e:
+            QApplication.restoreOverrideCursor()
+            QMessageBox.critical(self, APP, "Error: %s" % e)
+            return
+        QApplication.restoreOverrideCursor()
+        if key is None:
+            QMessageBox.warning(self, APP, "%s has no key that opens %s." % (os.path.basename(f), path))
+            return
+        with open(self.key_file(), "wb") as fh:
+            fh.write(key)
+        self.load_edit()
+        self.reload_fl()
+
+    def reload_fl(self):
+        """Reads the FL squads again from the same source (to take FL's option file in or out)."""
+        t = self.fl_field.text()
+        if t:
+            self.load_fl(t)
+        elif self.game_field.text():
+            self.load_fl(None)
 
     def fill_fl(self):
         self.fl_list.clear()

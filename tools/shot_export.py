@@ -11,14 +11,18 @@ from pes6stealer import gui
 def main(a):
     app = QApplication(sys.argv)
     of, game, team, gdb, out = a
-    gui.save_settings({"optionFile": of, "tables": "", "game": game, "gdb|" + os.path.abspath(of).lower(): gdb,
-                       "exportFolder": out})
+    st = {"optionFile": of, "tables": "", "game": game, "gdb|" + os.path.abspath(of).lower(): gdb,
+          "exportFolder": out}
+    if os.environ.get("FL_SAVE"):
+        st["flSave"] = os.environ["FL_SAVE"]
+    gui.save_settings(st)
     gui.done = lambda parent, title, msg, folder=None: print("DONE [%s]: %s\n  folder: %s" % (title, msg, folder))
     QMessageBox.question = staticmethod(lambda *x, **k: QMessageBox.Yes)
     QFileDialog.getExistingDirectory = staticmethod(lambda *x, **k: os.path.join(out, "kits"))
     QFileDialog.getSaveFileName = staticmethod(lambda *x, **k: (os.path.join(out, "team.pes6team"), ""))
     w = gui.Stealer(); w.resize(1250, 720); w.show(); app.processEvents()
     print("status:", w.status.text())
+    print("FL option file:", w.save_field.text())
     w.fl_search.setText(team); app.processEvents()
     w.fl_list.setCurrentRow(0); app.processEvents()
     if w.pes_li() is None:

@@ -2,6 +2,10 @@
 
 Every new version adds 0.0.1.
 
+## 0.0.6 (2026-11-30)
+- **FL's option file is read** (`EDIT00000000`): give its key once with *Key...* (a 64-byte key file, or the `decrypter21.exe` modified for Football Life 2027, from which the key is taken). The squads, shirt numbers and team names in it are used over the database, so changes made in the game (or by tools that write that file) are stolen too. The key is kept in `%APPDATA%\PES6Stealer\fl_key.bin`; it is not part of the program.
+- FL's option file does not hold kits: kits keep coming from the game files and Sider's livecpk folders.
+
 ## 0.0.5 (2026-11-30)
 - Kits can be converted with **PES Master's mapping**: *Steal kits > Get PES Master's mapping...* downloads the PES 6 mapping of PES Master's web kit converter (UV table, overlay and finish images) from pesmaster.com, or loads it from a copy of the converter's script you saved, and keeps it in `%APPDATA%\PES6Stealer\pesmaster`. The conversion then works like the web converter (triangles, edge filling, shirt colour, overlay, finish). It is not part of the program: each user takes it on their own computer.
 - *Converter* choice in the kits window (PES Master's mapping or the Stealer's own); Export kits, Export squad and Install use the one chosen. With the mapping taken, it is the default.

@@ -3,7 +3,7 @@
 Programa aparte **PES 6 Stealer** (Python): copia plantillas de SP Football Life a un equipo del option file de PES 6, y más adelante kits y caras. Módulos: `fl.py` (tablas de FL), `steal.py` (conversión y escritura en el OF), `optionfile.py` (option file de PES 6, port de PES Editor), `gdb.py` (map.txt de kitserver) y `gui.py` (ventana).
 
 ## De dónde salen los datos
-- **No del EDIT00000000 de FL.** Usa el cifrado de PES 2016-2021 (pesXdecrypter: cabecera de 320 bytes, Mersenne Twister) pero con **clave maestra propia de FL**: ninguna clave pública (PES16…PES21) lo abre. La clave estaría en `FL_2027.exe` (461 MB). Queda pendiente.
+- **EDIT00000000 de FL (desde la 0.0.6 se lee, con la clave que da el usuario).** Antes: Usa el cifrado de PES 2016-2021 (pesXdecrypter: cabecera de 320 bytes, Mersenne Twister) pero con **clave maestra propia de FL**: ninguna clave pública (PES16…PES21) lo abre. La clave estaría en `FL_2027.exe` (461 MB). Queda pendiente.
 - **Sí de las tablas de la base de datos** (`common/etc/pesdb`) que vienen dentro de los `.cpk` del juego. FL Mod Studio las desempaqueta: *5. Ajustes → Las tablas del juego → Desempaquetar* → `%APPDATA%\FL26ModStudio\tables27\common\etc\pesdb` (FL27; `tables26`/`tables` para FL26). También sirve el `common\etc\pesdb` de un mundo construido (`SiderAddons\livecpk\_FL26...`).
 - Desde la 0.0.4 el Stealer las lee directo de los `.cpk` del juego (no hace falta Mod Studio): la base completa está en `download\data_s2627.cpk` (3,4 MB) y las versiones más nuevas de Player/Team/PlayerAssignment en `data_s26271/2`; se toma cada tabla del `.cpk` más nuevo que la tenga (mismo orden que el juego). La carpeta de Mod Studio queda como opción.
 - Ojo: son los datos **base** de FL. Lo que se edita dentro del juego (o con herramientas que escriben el EDIT) no está ahí.
@@ -98,3 +98,9 @@ Crédito: los offsets del registro de jugador y de las tablas de competición se
 - Importar una liga completa de una vez.
 - Caras (FL usa caras 3D de PES 2021: no se convierten directo a PES 6).
 - Clave del EDIT de FL.
+
+
+## Option file de FL (EDIT00000000), desde la 0.0.6
+- Cifrado de PES 2016-2021 (pesXdecrypter, dominio público): cabecera de cifrado de 320 B, cabecera de archivo de **208 B**, luego descripción, logo, datos y serial, cada uno con su flujo Mersenne Twister. Clave maestra de 64 B propia de FL: la trae el `decrypter21.exe` modificado "for football life 2027" (en el offset 14080, donde el original tiene la de PES 2021). El Stealer la busca en el archivo que le den y la guarda en `%APPDATA%\PES6Stealer\fl_key.bin`; no va en el repositorio.
+- Datos (layout de PES 2021, como 4ccEditor): `0x60` jugadores editados (u16), `0x64` equipos (u16; 745 en FL 2027); jugadores desde `0x7C` (30.000 × 312 B, solo los editados), equipos desde `0x8ED2FC` (588 B: id @0, nombre UTF-8 70 B @104, sigla @174), entrenadores (88 B), plantillas desde `0x9D4648` (284 B: id del equipo, 40 ids de jugador u32, 40 dorsales u16, 40 B), tácticas (0x274 B).
+- En el archivo de Javier (29-11-2026) las 745 plantillas son iguales a las de la base; solo 3 equipos genéricos tienen nombre "-". No hay kits en el EDIT.
