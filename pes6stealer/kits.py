@@ -1,0 +1,220 @@
+"""Kits of Football Life: which texture each team uses and the texture itself, from the game's .cpk files.
+
+A team's kits are described by common/character0/model/character/uniform/team/<id>/<id>_DEF_<kit>[_realUni].bin
+(kits 1st, 2nd, 3rd, GK1st; ACL_ files are for continental cups). In the 120-byte "realUni" files the texture
+names are 16-byte strings at 40 (kit), 56 (_back), 72 (_chest), 88 (_leg), 104 (_name); the texture itself is
+Asset/model/character/uniform/texture/#windx11/<name>.ftex (2048x2048, PES 2021 layout: it is what kit
+converters such as PES Master's take).
+
+Files are looked up like the game does: loose files of the Sider livecpk folders first (sider.ini, in order),
+then download/data_s*.cpk (newest first), download/*.cpk, and Data/dt*.cpk (highest first).
+"""
+
+import json
+import os
+import re
+
+from . import cpk
+from . import ftex
+
+TEAM_DIR = "common/character0/model/character/uniform/team/"
+TEX_DIR = "Asset/model/character/uniform/texture/#windx11/"
+KINDS = (("1st", "Home"), ("2nd", "Away"), ("3rd", "Third"), ("GK1st", "Goalkeeper"), ("GK2nd", "Goalkeeper 2"))
+
+
+def mod_studio_game():
+    """The FL folder FL Mod Studio uses (its settings.json), or None."""
+    app = os.environ.get("APPDATA")
+    if not app:
+        return None
+    try:
+        with open(os.path.join(app, "FL26ModStudio", "settings.json"), encoding="utf-8") as f:
+            g = json.load(f).get("game")
+        return g if g and os.path.isdir(g) else None
+    except (OSError, ValueError):
+        return None
+
+
+def is_game(folder):
+    return bool(folder) and os.path.isdir(os.path.join(folder, "Data")) and any(
+        n.lower().endswith(".exe") for n in os.listdir(folder))
+
+
+def sider_roots(game):
+    """Loose-file folders of Sider (cpk.root lines of sider.ini), in priority order."""
+    sa = os.path.join(game, "SiderAddons")
+    ini = os.path.join(sa, "sider.ini")
+    roots = []
+    if os.path.isfile(ini):
+        with open(ini, encoding="utf-8", errors="replace") as f:
+            for line in f:
+                line = line.strip()
+                if line.startswith(";") or not line.lower().startswith("cpk.root"):
+                    continue
+                v = line.split("=", 1)[1].strip().strip('"')
+                p = v if os.path.isabs(v) else os.path.normpath(os.path.join(sa, v))
+                if os.path.isdir(p):
+                    roots.append(p)
+    return roots
+
+
+def archives(game):
+    """The .cpk files of the game in lookup order (first wins)."""
+    out = []
+    dl = os.path.join(game, "download")
+    if os.path.isdir(dl):
+        names = [n for n in os.listdir(dl) if n.lower().endswith(".cpk")]
+        data_s = sorted((n for n in names if n.lower().startswith("data_s")), reverse=True)
+        others = sorted((n for n in names if n not in data_s), reverse=True)
+        out += [os.path.join(dl, n) for n in data_s + others]
+    d = os.path.join(game, "Data")
+    if os.path.isdir(d):
+        out += [os.path.join(d, n) for n in sorted(os.listdir(d), reverse=True) if n.lower().endswith(".cpk")]
+    return out
+
+
+class FLFiles:
+    """Reads files of the game by their inner path, like the game would."""
+
+    def __init__(self, game, cache_dir=None):
+        self.game = game
+        self.roots = sider_roots(game)
+        self.cpks = []
+        self.errors = []
+        self._index = {}  # inner path -> Cpk
+        self.cache_dir = cache_dir
+        for p in archives(game):
+            try:
+                c = self._open(p)
+            except (OSError, ValueError) as e:
+                self.errors.append("%s: %s" % (os.path.basename(p), e))
+                continue
+            self.cpks.append(c)
+            for name in c.files:
+                self._index.setdefault(name, c)
+
+    def _open(self, path):
+        """Opens a .cpk, using a cached table of contents when the file did not change."""
+        st = os.stat(path)
+        key = "%s|%d|%d" % (os.path.basename(path), st.st_size, int(st.st_mtime))
+        cf = None
+        if self.cache_dir:
+            os.makedirs(self.cache_dir, exist_ok=True)
+            cf = os.path.join(self.cache_dir, re.sub(r"[^\w.-]", "_", os.path.basename(path)) + ".json")
+            try:
+                with open(cf, encoding="utf-8") as f:
+                    j = json.load(f)
+                if j.get("key") == key:
+                    c = cpk.Cpk.__new__(cpk.Cpk)
+                    c.path = path
+                    c.files = {k: tuple(v) for k, v in j["files"].items()}
+                    return c
+            except (OSError, ValueError, KeyError):
+                pass
+        c = cpk.Cpk(path)
+        if cf:
+            # keep only what the Stealer uses
+            keep = {k: v for k, v in c.files.items() if k.startswith(("common/", "Asset/model/character/uniform"))}
+            try:
+                with open(cf, "w", encoding="utf-8") as f:
+                    json.dump({"key": key, "files": keep}, f)
+            except OSError:
+                pass
+        return c
+
+    def read(self, inner):
+        for r in self.roots:
+            p = os.path.join(r, *inner.split("/"))
+            if os.path.isfile(p):
+                with open(p, "rb") as f:
+                    return f.read()
+        c = self._index.get(inner)
+        return c.read(inner) if c else None
+
+    def where(self, inner):
+        for r in self.roots:
+            if os.path.isfile(os.path.join(r, *inner.split("/"))):
+                return r
+        c = self._index.get(inner)
+        return os.path.basename(c.path) if c else None
+
+    def names(self, prefix):
+        out = set(k for k in self._index if k.startswith(prefix))
+        for r in self.roots:
+            d = os.path.join(r, *prefix.rstrip("/").split("/"))
+            if os.path.isdir(d):
+                for n in os.listdir(d):
+                    out.add(prefix + n)
+        return out
+
+
+class Kit:
+    def __init__(self, team_id, kind, label, config, texture):
+        self.team_id, self.kind, self.label = team_id, kind, label
+        self.config = config          # inner path of the .bin
+        self.texture = texture        # texture name (u1027p1), or None for a plain-colour kit
+        self.parts = []               # extra textures (_back, _chest, _leg, _name)
+
+
+def team_kits(files, team_id):
+    """The kits of an FL team (DEF set: league and friendly matches)."""
+    kits = []
+    base = "%s%d/%d_DEF_" % (TEAM_DIR, team_id, team_id)
+    for kind, label in KINDS:
+        data, path = None, None
+        for suffix in ("_realUni.bin", ".bin"):
+            path = base + kind + suffix
+            data = files.read(path)
+            if data is not None:
+                break
+        if data is None:
+            continue
+        tex, parts = None, []
+        if len(data) >= 120:
+            names = [data[o:o + 16].split(b"\0", 1)[0].decode("ascii", errors="replace") for o in range(40, 120, 16)]
+            if names[0]:
+                tex = names[0]
+            parts = [n for n in names[1:] if n]
+        k = Kit(team_id, kind, label, path, tex)
+        k.parts = parts
+        kits.append(k)
+    return kits
+
+
+def texture(files, name):
+    """The kit texture as an RGBA image, or None if the game does not have it."""
+    b = files.read(TEX_DIR + name + ".ftex")
+    if b is None:
+        return None
+    return ftex.to_image(b)
+
+
+def safe(name):
+    return re.sub(r'[<>:"/\\|?*]+', "_", name).strip() or "team"
+
+
+def export(files, team_name, kits, out_dir, parts=True):
+    """Saves the kit textures as PNG into out_dir/<team>/. Returns (saved files, problems)."""
+    d = os.path.join(out_dir, safe(team_name))
+    saved, problems = [], []
+    for k in kits:
+        if not k.texture:
+            problems.append("%s: plain-colour kit (no texture in FL)" % k.label)
+            continue
+        names = [k.texture] + (k.parts if parts else [])
+        for n in names:
+            try:
+                im = texture(files, n)
+            except (OSError, ValueError) as e:
+                problems.append("%s: %s" % (n, e))
+                continue
+            if im is None:
+                if n == k.texture:
+                    problems.append("%s: %s.ftex is not in the game files" % (k.label, n))
+                continue
+            label = k.label if n == k.texture else k.label + " " + n[len(k.texture):].strip("_")
+            os.makedirs(d, exist_ok=True)
+            f = os.path.join(d, "%s - %s (%s).png" % (safe(team_name), label, n))
+            im.save(f)
+            saved.append(f)
+    return saved, problems

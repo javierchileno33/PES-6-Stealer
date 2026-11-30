@@ -7,14 +7,15 @@ import sys
 import time
 
 from PySide6.QtCore import Qt, QAbstractTableModel, QModelIndex
-from PySide6.QtGui import QFont, QIcon
+from PySide6.QtGui import QDesktopServices, QFont, QIcon, QPixmap
+from PySide6.QtCore import QUrl
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog, QGridLayout, QGroupBox,
                                QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget, QListWidgetItem,
                                QMainWindow, QMessageBox, QPushButton, QTableView, QPlainTextEdit, QDialog,
                                QDialogButtonBox, QVBoxLayout, QWidget)
 
 from . import __version__
-from . import fl, steal
+from . import fl, kits, steal
 from . import optionfile as O
 from .gdb import Gdb, auto_gdb
 
@@ -177,10 +178,15 @@ class Stealer(QMainWindow):
         self.gdb_field = QLineEdit()
         self.gdb_field.setToolTip("Optional. With it, new players do not inherit the face of the player who "
                                   "had their id.")
+        self.game_field = QLineEdit()
+        self.game_field.setToolTip("Football Life's game folder (its .cpk files have the kits). "
+                                   "Taken from FL Mod Studio's settings when it is there.")
         b_of, b_fl, b_gdb = QPushButton("Open..."), QPushButton("Browse..."), QPushButton("Browse...")
+        b_game = QPushButton("Browse...")
         self.save_btn = QPushButton("Save option file")
         for r, (lab, field, btn) in enumerate((("PES 6 option file:", self.of_field, b_of),
                                                ("Football Life tables:", self.fl_field, b_fl),
+                                               ("Football Life game:", self.game_field, b_game),
                                                ("PES 6 kitserver GDB:", self.gdb_field, b_gdb))):
             grid.addWidget(QLabel(lab), r, 0)
             grid.addWidget(field, r, 1)
@@ -242,8 +248,8 @@ class Stealer(QMainWindow):
             opts.addWidget(c)
         bottom.addLayout(opts)
         bottom.addStretch(1)
-        self.kits_btn = QPushButton("Steal kits (next version)")
-        self.kits_btn.setEnabled(False)
+        self.kits_btn = QPushButton("Steal kits")
+        self.kits_btn.setMinimumHeight(32)
         self.steal_btn = QPushButton("Steal squad")
         f = self.steal_btn.font()
         f.setBold(True)
@@ -258,6 +264,8 @@ class Stealer(QMainWindow):
         b_of.clicked.connect(self.choose_option_file)
         b_fl.clicked.connect(self.choose_fl)
         b_gdb.clicked.connect(self.choose_gdb)
+        b_game.clicked.connect(self.choose_game)
+        self.kits_btn.clicked.connect(self.do_kits)
         self.save_btn.clicked.connect(self.save_option_file)
         self.league.currentIndexChanged.connect(self.fill_fl)
         self.fl_search.textChanged.connect(self.fill_fl)
@@ -275,6 +283,10 @@ class Stealer(QMainWindow):
             folder = g[0] if g else None
         if folder:
             self.load_fl(folder)
+        self.files = None
+        g = self.settings.get("game") or kits.mod_studio_game()
+        if g and os.path.isdir(g):
+            self.game_field.setText(g)
         o = self.settings.get("optionFile")
         if o and os.path.isfile(o):
             self.open_option_file(o)
@@ -431,6 +443,57 @@ class Stealer(QMainWindow):
     def fl_changed(self, *a):
         self.guess_pes_team()
         self.replan()
+        self.update_buttons()
+
+    # ------------------------------------------------------------ kits
+
+    def choose_game(self):
+        d = QFileDialog.getExistingDirectory(self, "Football Life game folder (with Data and download)",
+                                             self.game_field.text())
+        if d:
+            self.game_field.setText(d)
+            self.settings["game"] = d
+            save_settings(self.settings)
+            self.files = None
+            self.update_buttons()
+
+    def fl_files(self):
+        """The game's files (the .cpk tables of contents are read once and cached)."""
+        g = self.game_field.text()
+        if self.files is not None and self.files.game == g:
+            return self.files
+        if not g or not os.path.isdir(g):
+            QMessageBox.warning(self, APP, "Choose Football Life's game folder first.")
+            return None
+        self.status.setText("Reading the table of contents of Football Life's .cpk files (only the first time)...")
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        QApplication.processEvents()
+        try:
+            cache = os.path.join(os.path.dirname(settings_file()), "cpk-index")
+            self.files = kits.FLFiles(g, cache)
+        finally:
+            QApplication.restoreOverrideCursor()
+        self.settings["game"] = g
+        save_settings(self.settings)
+        n = len(self.files.cpks)
+        self.status.setText("Football Life game: %d .cpk files%s." % (n, "" if not self.files.errors else
+                                                                     " (%d could not be read)" % len(self.files.errors)))
+        return self.files
+
+    def do_kits(self):
+        t = self.fl_team()
+        if t is None:
+            return
+        files = self.fl_files()
+        if files is None:
+            return
+        ks = kits.team_kits(files, t.id)
+        if not ks:
+            QMessageBox.information(self, "Steal kits", "No kits of %s in the game files." % t.name)
+            return
+        d = KitsDialog(self, files, t, ks)
+        d.setAttribute(Qt.WA_DeleteOnClose)
+        d.exec()
 
     def guess_pes_team(self):
         """Selects the PES 6 team whose name looks like the FL team's."""
@@ -484,6 +547,7 @@ class Stealer(QMainWindow):
 
     def update_buttons(self):
         li = self.pes_li()
+        self.kits_btn.setEnabled(self.fl_team() is not None and bool(self.game_field.text()))
         self.steal_btn.setEnabled(self.plan is not None and bool(self.plan.entries))
         self.save_btn.setEnabled(self.of is not None and self.dirty)
         self.rename.setEnabled(li is not None and li < O.CLUBS)
@@ -518,6 +582,119 @@ class Stealer(QMainWindow):
         v.addWidget(bb)
         dlg.exec()
         self.replan()
+
+
+def pil_pixmap(im):
+    """QPixmap of a PIL image (through PNG bytes: Qt keeps no pointer to Python memory)."""
+    import io
+    b = io.BytesIO()
+    im.save(b, "PNG")
+    pm = QPixmap()
+    pm.loadFromData(b.getvalue(), "PNG")
+    return pm
+
+
+class KitsDialog(QDialog):
+    """Shows the FL kits of a team and saves their textures as PNG (for PES Master's kit converter)."""
+
+    CONVERTER = "https://www.pesmaster.com/kit-creator/converter/"
+
+    def __init__(self, parent, files, team, ks):
+        super().__init__(parent)
+        self.files, self.team, self.ks = files, team, ks
+        self.setWindowTitle("Kits of %s (Football Life)" % team.name)
+        v = QVBoxLayout(self)
+        row = QHBoxLayout()
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            for k in ks:
+                box = QVBoxLayout()
+                pic = QLabel()
+                pic.setFixedSize(220, 220)
+                pic.setAlignment(Qt.AlignCenter)
+                pic.setStyleSheet("background:#2b2b2b; color:#ddd")
+                where = ""
+                if k.texture:
+                    try:
+                        im = kits.texture(files, k.texture)
+                    except (OSError, ValueError) as e:
+                        im = None
+                        pic.setText("Could not read\n%s" % e)
+                    if im is not None:
+                        pic.setPixmap(pil_pixmap(im.resize((220, 220))))
+                        where = files.where(kits.TEX_DIR + k.texture + ".ftex") or ""
+                    elif not pic.text():
+                        pic.setText("%s.ftex\nis not in the game files" % k.texture)
+                else:
+                    pic.setText("Plain-colour kit\n(no texture)")
+                box.addWidget(pic)
+                lab = QLabel("<b>%s</b><br>%s<br><small>%s</small>" % (k.label, k.texture or "-", where))
+                lab.setAlignment(Qt.AlignCenter)
+                box.addWidget(lab)
+                row.addLayout(box)
+        finally:
+            QApplication.restoreOverrideCursor()
+        v.addLayout(row)
+        self.parts = QCheckBox("Also the extra textures (back, chest, shorts and name numbers)")
+        v.addWidget(self.parts)
+        out = QHBoxLayout()
+        out.addWidget(QLabel("Save to:"))
+        default = parent.settings.get("kitsFolder") or os.path.join(os.path.expanduser("~"), "Documents",
+                                                                     "PES 6 Stealer", "kits")
+        self.folder = QLineEdit(default)
+        out.addWidget(self.folder, 1)
+        b = QPushButton("Browse...")
+        b.clicked.connect(self.browse)
+        out.addWidget(b)
+        v.addLayout(out)
+        info = QLabel("The textures are in PES 2021 format (2048x2048). To turn them into PES 6 kits, upload the "
+                      "PNG to PES Master's kit converter and choose PES 6.")
+        info.setWordWrap(True)
+        v.addWidget(info)
+        bb = QHBoxLayout()
+        self.save = QPushButton("Save PNGs")
+        f = self.save.font()
+        f.setBold(True)
+        self.save.setFont(f)
+        self.open_dir = QPushButton("Open folder")
+        self.open_dir.setEnabled(False)
+        conv = QPushButton("Open PES Master kit converter")
+        close = QPushButton("Close")
+        for w in (self.save, self.open_dir, conv):
+            bb.addWidget(w)
+        bb.addStretch(1)
+        bb.addWidget(close)
+        v.addLayout(bb)
+        self.save.clicked.connect(self.do_save)
+        self.open_dir.clicked.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(self.team_dir())))
+        conv.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(self.CONVERTER)))
+        close.clicked.connect(self.accept)
+
+    def team_dir(self):
+        return os.path.join(self.folder.text(), kits.safe(self.team.name))
+
+    def browse(self):
+        d = QFileDialog.getExistingDirectory(self, "Folder for the kit textures", self.folder.text())
+        if d:
+            self.folder.setText(d)
+
+    def do_save(self):
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            saved, problems = kits.export(self.files, self.team.name, self.ks, self.folder.text(),
+                                          self.parts.isChecked())
+        except OSError as e:
+            saved, problems = [], [str(e)]
+        finally:
+            QApplication.restoreOverrideCursor()
+        p = self.parent()
+        p.settings["kitsFolder"] = self.folder.text()
+        save_settings(p.settings)
+        self.open_dir.setEnabled(bool(saved))
+        msg = "%d PNG saved in %s" % (len(saved), self.team_dir())
+        if problems:
+            msg += "\n\n" + "\n".join(problems)
+        QMessageBox.information(self, "Steal kits", msg)
 
 
 def main():

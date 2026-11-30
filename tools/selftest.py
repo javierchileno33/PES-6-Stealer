@@ -7,7 +7,7 @@ import tempfile
 import zlib
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from pes6stealer import fl, steal  # noqa: E402
+from pes6stealer import fl, ftex, steal  # noqa: E402
 from pes6stealer import optionfile as O  # noqa: E402
 
 
@@ -38,6 +38,18 @@ def main():
     assert steal.norm("Joaquín Sosa") == "joaquinsosa"
     assert steal.abbreviation("CSD Colo Colo") == "COL"
     assert steal.jround(2.5) == 3 and steal.avg(77, 78) == 78
+    # FTEX: a 4x4 RGBA texture in two zlib chunks
+    px = bytes(range(64))
+    c1, c2 = zlib.compress(px[:32]), zlib.compress(px[32:])
+    table = struct.pack("<HHI", len(c1), 32, 16) + struct.pack("<HHI", len(c2), 32, 16 + len(c1))
+    body = table + c1 + c2
+    hdr = bytearray(80)
+    hdr[0:4] = b"FTEX"
+    struct.pack_into("<HHH", hdr, 8, 0, 4, 4)
+    hdr[16] = 1
+    struct.pack_into("<IIIBBH", hdr, 64, 80, 64, len(body), 0, 0, 2)
+    im = ftex.to_image(bytes(hdr) + body)
+    assert im.size == (4, 4) and im.getpixel((0, 0)) == (2, 1, 0, 3)
     print("selftest ok")
 
 

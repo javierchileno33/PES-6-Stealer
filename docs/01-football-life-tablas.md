@@ -74,6 +74,14 @@ Crédito: los offsets del registro de jugador y de las tablas de competición se
 - **Especiales** desde skills y umbrales (Dribbling ≥85, Tight Possession ≥85, Finishing ≥84 en delanteros, etc.; ver `steal.specials`).
 - Opción **renombrar el equipo** (solo clubes): nombre ASCII y abreviatura de 3 letras.
 
+## Kits de FL
+- **Configuración por equipo**: `common/character0/model/character/uniform/team/<id>/<id>_DEF_<kit>_realUni.bin` (120 B), kits `1st`, `2nd`, `3rd`, `GK1st`; `ACL_` = copas continentales; sin `_realUni` (96 B) = kit genérico de colores sin textura. Nombres de textura (16 B, ASCII) en 40 (kit), 56 (`_back`), 72 (`_chest`), 88 (`_leg`), 104 (`_name`). Ej. Singapur (1027): `u1027p1`, `u1027p2`, `u1027g1`.
+- **Textura**: `Asset/model/character/uniform/texture/#windx11/<nombre>.ftex`. Kit 2048×2048 (layout PES 2021, el que aceptan los conversores como el de PES Master), `_back`/`_chest` 2048×256, `_leg` 4096×512, `_name` 2048×512.
+- **FTEX**: `FTEX`, formato u16 @8 (4 = DXT5 en los kits), ancho @10, alto @12, nº de mips @16; tabla de mips @64 (16 B: offset, tamaño real, tamaño comprimido, índice, nº ftexs, nº de chunks). Cada mip empieza con una entrada de 8 B por chunk (comprimido u16, real u16, offset u32 relativo al mip; bit alto = sin comprimir) y luego los chunks zlib.
+- **Dónde están**: actualizaciones en `download\data_s2627*.cpk` (data_s26271 trae 3.444 configs de uniforme y algunas texturas), el grueso en `download\01_smkdb_fa1..6.cpk` (6,7 GB c/u) y `Data\dt*.cpk`. Orden de búsqueda del Stealer: carpetas `cpk.root` de `sider.ini`, `download\data_s*` (más nueva primero), resto de `download`, `Data` (de mayor a menor). Los `.cpk` de FL no vienen comprimidos (sin CRILAYLA).
+- Mod Studio guarda la carpeta del juego en `%APPDATA%\FL26ModStudio\settings.json` (`"game"`) y una lista de texturas de kits en `tables27\kit-textures.txt` (2.471).
+- **Conversión a PES 6**: por ahora con el conversor web de PES Master (PES 5, PES 6, PES 6 legacy; 512/1024/2048). Usa una tabla de UV propia y un overlay/finish; no copiar su código.
+
 ## Pruebas
 - `tools/probe.py <OF> <carpeta pesdb> <equipo PES6> <equipo FL> [salida]`: plan, aplica y guarda.
 - `tools/shot.py`: ventana completa sin pantalla (capturas, robar Colo-Colo y guardar).
