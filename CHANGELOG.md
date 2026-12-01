@@ -2,6 +2,11 @@
 
 Every new version adds 0.0.1.
 
+## 0.0.8 (2026-11-30)
+- **Uninstalled PES 2021 Option File (`WEPES` folder) support**: new third source option in the startup selector (*PES 2021 Option File (WEPES folder)*). Reads `.ted` team export files and `.png` kits & emblems directly with no game installation, no patches, and no external decryption key.
+  - Decrypts PES 2021/2020 `.ted` files using their embedded header key and extracts full squads, shirt numbers, player stats, positions, nationalities, skills, emblems and kits (home, away, third, goalkeeper).
+  - Auto-detects `Downloads\WEPES` (or `Documents\KONAMI\eFootball PES 2021 SEASON UPDATE\WEPES`), groups teams by league from the folder layout, and supports *Steal squad*, *Steal kits*, *Export kits* and *Export squad* (`.pes6team`).
+
 ## 0.0.7 (2026-11-30)
 - **Startup reset and source game selector (Football Life 2027 / eFootball PES 2021)**: every launch resets all session settings and asks whether to work with **SP Football Life 2027** or **eFootball PES 2021**, preventing mixed folders, databases or option file keys. A *Switch game...* button also lets you change source mid-session.
 - **Full eFootball PES 2021 support**:

@@ -82,6 +82,40 @@ def main():
         def read(self, inner):
             return b"PNGDATA" if inner == "common/render/symbol/flag/e_000120_r_w_ll.png" else None
     assert kits.emblem(EmbReader(), 120) == b"PNGDATA"
+    # WEPES .ted decrypt + parse (synthetic PES 2021 .ted + kit/emblem PNG)
+    from pes6stealer import wepes
+    ted = bytearray(wepes.TED_SIZE)
+    struct.pack_into("<II", ted, 0, wepes.TED_VER_2021, 80)
+    struct.pack_into("<I", ted, 80, 121)
+    ted[80 + 104:80 + 109] = b"MILAN"
+    ted[80 + 423:80 + 432] = b"milan.png"
+    struct.pack_into("<IIH", ted, 756, 121, 5555, 0)
+    struct.pack_into("<H", ted, 756 + 164, 16)
+    struct.pack_into("<I", ted, 1668, 0x001E4000)
+    ted[1668 + 98:1668 + 107] = b"kit_h.png"
+    struct.pack_into("<I", ted, 1668 + 132, 0x001E4080)
+    ted[1668 + 132 + 98:1668 + 132 + 108] = b"kit_gk.png"
+    struct.pack_into("<IIHBB", ted, 2328, 5555, 0, 208, 191, 91)
+    ted[2328 + 54:2328 + 66] = b"Mike Maignan"
+    ted[2328 + 115:2328 + 122] = b"MAIGNAN"
+    raw_key = bytes(range(1, 33))
+    rot_key = raw_key[16 + 5:] + raw_key[:16 + 5]
+    enc_ted = bytearray(ted[:48] + raw_key + bytes(ted[80 + i] ^ rot_key[i & 31] for i in range(len(ted) - 80)))
+    with tempfile.TemporaryDirectory() as wd:
+        os.makedirs(os.path.join(wd, "Serie A", "Milan"))
+        os.makedirs(os.path.join(wd, "Teds"))
+        with open(os.path.join(wd, "Teds", "Milan.ted"), "wb") as fh:
+            fh.write(enc_ted)
+        Image.new("RGB", (64, 64), (200, 0, 0)).save(os.path.join(wd, "Serie A", "Milan", "kit_h.png"))
+        Image.new("RGB", (64, 64), (0, 200, 0)).save(os.path.join(wd, "Serie A", "Milan", "kit_gk.png"))
+        Image.new("RGBA", (32, 32), (255, 255, 255, 255)).save(os.path.join(wd, "Serie A", "Milan", "milan.png"))
+        wdb = wepes.WepesDatabase(wd)
+        wfiles = wepes.WepesFiles(wdb)
+        assert 121 in wdb.teams and wdb.teams[121].name == "MILAN" and wdb.teams[121].league == "Serie A"
+        assert wdb.players[5555].name() == "Mike Maignan" and wdb.country(208) == "FRANCE"
+        wks = kits.team_kits(wfiles, 121)
+        assert len(wks) == 2 and wks[0].kind == "1st" and wks[1].kind == "GK1st"
+        assert kits.emblem(wfiles, 121) is not None and kits.texture(wfiles, wks[0].texture).size == (64, 64)
     # Mersenne Twister: mt19937ar's reference output for init_by_array(0x123, 0x234, 0x345, 0x456)
     ref_mt = fledit._MT([0x123, 0x234, 0x345, 0x456]).words(1000)
     assert ref_mt[:3].tolist() == [1067595299, 955945823, 477289528] and int(ref_mt[-1]) == 3460025646

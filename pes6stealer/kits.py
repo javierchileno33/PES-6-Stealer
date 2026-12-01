@@ -208,7 +208,9 @@ class Kit:
 
 
 def team_kits(files, team_id):
-    """The kits of an FL team (DEF set: league and friendly matches)."""
+    """The kits of a team (DEF set from .cpk/Sider, or .ted/.png from a WEPES folder)."""
+    if hasattr(files, "wepes_kits"):
+        return [Kit(team_id, kind, label, cfg, png_path) for kind, label, cfg, png_path in files.wepes_kits(team_id)]
     kits = []
     base = "%s%d/%d_DEF_" % (TEAM_DIR, team_id, team_id)
     for kind, label in KINDS:
@@ -234,6 +236,8 @@ def team_kits(files, team_id):
 
 def texture(files, name):
     """The kit texture as an RGBA image, or None if the game does not have it."""
+    if hasattr(files, "wepes_texture"):
+        return files.wepes_texture(name)
     b = files.read(TEX_DIR + name + ".ftex")
     if b is None:
         return None
@@ -264,8 +268,9 @@ def export(files, team_name, kits, out_dir, parts=True):
                     problems.append("%s: %s.ftex is not in the game files" % (k.label, n))
                 continue
             label = k.label if n == k.texture else k.label + " " + n[len(k.texture):].strip("_")
+            base_n = os.path.splitext(os.path.basename(n))[0]
             os.makedirs(d, exist_ok=True)
-            f = os.path.join(d, "%s - %s (%s).png" % (safe(team_name), label, n))
+            f = os.path.join(d, "%s - %s (%s).png" % (safe(team_name), label, safe(base_n)))
             im.save(f)
             saved.append(f)
     return saved, problems
@@ -278,6 +283,8 @@ EMBLEM = "common/render/symbol/flag/e_%06d%s.png"
 
 def emblem(files, team_id):
     """The team's emblem as PNG bytes (the biggest the game has), or None."""
+    if hasattr(files, "wepes_emblem"):
+        return files.wepes_emblem(team_id)
     for suffix in ("_r_ll", "_r_l", "_r", "_r_w_ll", "_r_b_ll", "_r_w_l", "_r_b_l", "_r_w", "_r_b"):
         b = files.read(EMBLEM % (team_id, suffix))
         if b:
