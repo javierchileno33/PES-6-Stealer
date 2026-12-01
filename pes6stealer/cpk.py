@@ -111,7 +111,11 @@ class Cpk:
 
 def crilayla(src):
     """CRI's LZ compression (decompressed from the end backwards; 0x100-byte plain prefix)."""
+    if len(src) < 0x18:
+        raise ValueError("truncated CRILAYLA data")
     usize, hoff = struct.unpack_from("<II", src, 8)
+    if hoff + 0x10 + 0x100 > len(src):
+        raise ValueError("truncated CRILAYLA header")
     out = bytearray(usize + 0x100)
     out[:0x100] = src[hoff + 0x10:hoff + 0x10 + 0x100]
     pos = len(src) - 0x100 - 1
@@ -125,6 +129,8 @@ def crilayla(src):
         got = 0
         while got < n:
             if left == 0:
+                if pos < 0:
+                    raise ValueError("truncated CRILAYLA data")
                 pool = src[pos]
                 left = 8
                 pos -= 1
@@ -139,6 +145,8 @@ def crilayla(src):
     while done < usize:
         if bits(1):
             ref = out_end - done + bits(13) + 3
+            if ref >= len(out):
+                raise ValueError("bad CRILAYLA reference")
             length = 3
             level = 0
             while True:
@@ -153,6 +161,8 @@ def crilayla(src):
                     length += t
                     if t != 255:
                         break
+            if done + length > usize:
+                raise ValueError("CRILAYLA output overrun")
             for _ in range(length):
                 out[out_end - done] = out[ref]
                 ref -= 1

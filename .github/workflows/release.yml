@@ -40,11 +40,15 @@ jobs:
 
       - name: Install
         if: steps.chk.outputs.exists == '0'
-        run: pip install -r requirements.txt pyinstaller
+        run: pip install -r requirements.txt "pyinstaller>=6.0,<7"
 
       - name: Self-test (no game files needed)
         if: steps.chk.outputs.exists == '0'
         run: python tools/selftest.py
+
+      - name: Version resource
+        if: steps.chk.outputs.exists == '0'
+        run: python tools/version_info.py version_info.txt
 
       - name: Build exe
         if: steps.chk.outputs.exists == '0'
@@ -52,6 +56,7 @@ jobs:
           pyinstaller --noconfirm --onefile --windowed
           --name "PES6.Stealer.${{ steps.v.outputs.ver }}"
           --icon pes6stealer/icon.ico
+          --version-file version_info.txt
           --add-data "pes6stealer/icon.png;pes6stealer"
           run_stealer.py
 
@@ -62,5 +67,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           python tools/notes.py "${{ steps.v.outputs.ver }}" > notes.md
+          python -c "import glob,hashlib; f=glob.glob('dist/*.exe')[0]; print('SHA-256: ' + hashlib.sha256(open(f,'rb').read()).hexdigest())" >> notes.md
           gh release create "v${{ steps.v.outputs.ver }}" "dist/PES6.Stealer.${{ steps.v.outputs.ver }}.exe" \
             --title "PES 6 Stealer ${{ steps.v.outputs.ver }}" --notes-file notes.md

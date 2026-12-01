@@ -369,9 +369,10 @@ def install(gdb, kit_id, team_name, pks, stamp, tag="FL"):
         if k > 0:
             parent = o[:k] + "\\"
     base = "%s%d %s (%s)" % (parent, kit_id, ascii_name(team_name), tag)
+    uni_dir = gdb.category_dir("uni") or os.path.join(gdb.dir, "uni")
     rel, n = base, 2
-    while os.path.exists(gdb.resolve("uni", rel) or ""):
+    while os.path.exists(os.path.join(uni_dir, rel)):
         rel, n = "%s %d" % (base, n), n + 1
-    save_pes6(pks, gdb.resolve("uni", rel) if gdb.category_dir("uni") else os.path.join(gdb.dir, "uni", rel))
+    save_pes6(pks, os.path.join(uni_dir, rel))
     gdb.edit_map("uni", {kit_id}, kit_id, ['%d,"%s"' % (kit_id, rel)], stamp)
     return rel

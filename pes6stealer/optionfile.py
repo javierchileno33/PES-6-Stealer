@@ -146,6 +146,7 @@ class OptionFile:
     def __init__(self, path=None):
         self.data = bytearray(LENGTH)
         self.path = None
+        self.revision = 0       # bumped on every change; lets readers cache derived data
         if path:
             self.read(path)
 
@@ -161,6 +162,7 @@ class OptionFile:
         self._decrypt(d)
         self.data = d
         self.path = path
+        self.revision += 1
 
     def save(self, path=None):
         path = path or self.path
@@ -183,6 +185,7 @@ class OptionFile:
         self._decrypt(plain)
         self.data[:] = plain
         self.path = path
+        self.revision += 1
 
     @staticmethod
     def _xor_pc(d):
@@ -253,6 +256,7 @@ class OptionFile:
         v = ((v & st.mask) << st.shift) | old
         self.data[a - 1] = v & 0xFF
         self.data[a] = (v >> 8) & 0xFF
+        self.revision += 1
 
     def player_name(self, pid):
         """Like PES Editor's Player.name (with <L id> / <Unused id> for empty names)."""
@@ -277,11 +281,18 @@ class OptionFile:
     def set_player_name(self, pid, name):
         if pid == 0 or len(name) > 15:
             return
-        t = name.encode("utf-16-le")[:30]
+        # 30 bytes of UTF-16: add char by char so a surrogate pair is never split
         buf = bytearray(32)
-        buf[:len(t)] = t
+        n = 0
+        for ch in name:
+            b = ch.encode("utf-16-le", errors="replace")
+            if n + len(b) > 30:
+                break
+            buf[n:n + len(b)] = b
+            n += len(b)
         a = self.player_adr(pid)
         self.data[a:a + 32] = buf
+        self.revision += 1
         self.set(pid, call_name, 0xCDCD)
         self.set(pid, name_edited, 1)
         self.set(pid, call_edited, 1)
@@ -304,6 +315,7 @@ class OptionFile:
         t[:len(nb)] = nb
         a = self.player_adr(pid) + 32
         self.data[a:a + 16] = t
+        self.revision += 1
         self.set(pid, shirt_edited, 1)
 
     # ---------------------------------------------------------------- squads
@@ -376,6 +388,7 @@ class OptionFile:
                         break
         for i in range(32):
             self.set_form_slot(t, i, i)
+        self.revision += 1
 
     def tidy(self, team):
         """Squads.tidy: closes the gaps among the substitutes."""
@@ -396,6 +409,7 @@ class OptionFile:
             nums.append(0xFF)
         self.data[first + 22:first + 22 + (size - 11) * 2] = b"".join(slots)
         self.data[firstn + 11:firstn + size] = bytes(nums)
+        self.revision += 1
 
     # ---------------------------------------------------------------- clubs
 
@@ -416,11 +430,13 @@ class OptionFile:
         tb[:len(sb)] = sb
         self.data[a:a + 49] = tb
         self.data[a + 56] = 1
+        self.revision += 1
 
     def set_club_abv(self, c, text):
         a = C_START + 49 + c * C_SIZE
         self.data[a:a + 3] = text.encode("latin-1", errors="replace")[:3].ljust(3, b"\0")
         self.data[C_START + c * C_SIZE + 56] = 1
+        self.revision += 1
 
 
 # ---------------------------------------------------------------- teams (PES Editor list index)
@@ -467,7 +483,7 @@ def national_name(of, n, gdb=None):
             if n >= 57 and default.endswith(m):
                 return default
             return m
-    except Exception:
+    except (OSError, ValueError, IndexError, TypeError):
         pass
     return default
 

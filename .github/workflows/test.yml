@@ -1,0 +1,27 @@
+# Self-test and import check on every push and pull request (no game files needed).
+name: Test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  selftest:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install
+        run: pip install -r requirements.txt
+
+      - name: Self-test (no game files needed)
+        run: python tools/selftest.py
+
+      - name: Import the GUI (catches syntax/import errors without opening a window)
+        run: python -c "import pes6stealer.gui; import pes6stealer.steal; import pes6stealer.kits"

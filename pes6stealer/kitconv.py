@@ -132,6 +132,8 @@ def convert(src_img, t=TEMPLATE):
     for n, key in enumerate(("sleeve_l", "sleeve_r")):
         (cx, shx), (ry0, ry1) = t[key]
         g = _grid(n * sw, (n + 1) * sw, lv0, 256)
+        if g is None:
+            continue
         rows, cols, uu, vv = g
         y = _lerp((uu - n * sw) / sw, ry0, ry1)
         x = _lerp(np.clip((vv - lv0) / (lv1 - lv0), 0, 1), cx, shx)

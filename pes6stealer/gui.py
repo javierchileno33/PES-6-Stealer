@@ -6,13 +6,13 @@ import shutil
 import sys
 import time
 
-from PySide6.QtCore import Qt, QAbstractTableModel, QModelIndex
+from PySide6.QtCore import Qt, QAbstractTableModel, QModelIndex, QEventLoop, QThread
 from PySide6.QtGui import QDesktopServices, QFont, QIcon, QPixmap
 from PySide6.QtCore import QUrl
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog, QGridLayout, QGroupBox,
                                QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget, QListWidgetItem,
                                QMainWindow, QMessageBox, QPushButton, QTableView, QPlainTextEdit, QDialog,
-                               QDialogButtonBox, QVBoxLayout, QWidget)
+                               QDialogButtonBox, QVBoxLayout, QWidget, QProgressDialog)
 
 from . import __version__
 from . import fl, fledit, kits, kitconv, pes6team, pesmaster, steal, wepes
@@ -447,6 +447,39 @@ class Stealer(QMainWindow):
 
         self.apply_source(self.source)
 
+    def _task(self, title, fn):
+        """Runs fn() in a worker thread behind an indeterminate progress dialog and returns its result."""
+        owner = QApplication.activeWindow() or self
+        box = QProgressDialog(title, None, 0, 0, owner)
+        box.setWindowTitle(APP)
+        box.setWindowModality(Qt.ApplicationModal)
+        box.setCancelButton(None)
+        box.setMinimumDuration(0)
+        box.show()
+
+        class _Worker(QThread):
+            def __init__(self):
+                super().__init__()
+                self.result = None
+                self.error = None
+
+            def run(self):
+                try:
+                    self.result = fn()
+                except Exception as e:      # noqa: BLE001 - re-raised in the caller's thread
+                    self.error = e
+
+        t = _Worker()
+        loop = QEventLoop()
+        t.finished.connect(loop.quit)
+        t.start()
+        loop.exec()
+        t.wait()
+        box.close()
+        if t.error is not None:
+            raise t.error
+        return t.result
+
     def apply_source(self, source):
         """Configures UI labels, defaults and caches for 'fl2027', 'pes2021' or 'wepes' (fresh state)."""
         self.source = source if source in SOURCES else "fl2027"
@@ -664,15 +697,14 @@ class Stealer(QMainWindow):
             g = self.game_field.text()
             if not g or not os.path.isdir(g):
                 return
-            QApplication.setOverrideCursor(Qt.WaitCursor)
+            def read_wepes():
+                db = wepes.WepesDatabase(g)
+                return db, wepes.WepesFiles(db)
             try:
-                self.db = wepes.WepesDatabase(g)
-                self.files = wepes.WepesFiles(self.db)
+                self.db, self.files = self._task("Reading the WEPES folder...", read_wepes)
             except (OSError, ValueError) as e:
                 self.status.setText("Could not read the WEPES folder: %s" % e)
                 return
-            finally:
-                QApplication.restoreOverrideCursor()
             self.league.blockSignals(True)
             self.league.clear()
             self.league.addItem("All teams")
@@ -693,14 +725,12 @@ class Stealer(QMainWindow):
             if source is None:
                 self.status.setText("No Player.bin, Team.bin and PlayerAssignment.bin in %s" % folder)
                 return
-        QApplication.setOverrideCursor(Qt.WaitCursor)
         try:
-            self.db = fl.FLDatabase(source)
+            self.db = self._task("Reading the %s squads..." % self.src["short"],
+                                 lambda: fl.FLDatabase(source))
         except (OSError, ValueError) as e:
             self.status.setText("Could not read the FL squads: %s" % e)
             return
-        finally:
-            QApplication.restoreOverrideCursor()
         edit_note = ""
         if self.edit is not None:
             changed, missing = self.db.apply_edit(self.edit)
@@ -747,14 +777,12 @@ class Stealer(QMainWindow):
         if key is None:
             self.save_field.setText("%s   (%s; encrypted: give %s's key with Key...)" % (path, when, self.src["short"]))
             return
-        QApplication.setOverrideCursor(Qt.WaitCursor)
         try:
-            self.edit = fledit.load(path, key)
+            self.edit = self._task("Reading %s's option file..." % self.src["short"],
+                                   lambda: fledit.load(path, key))
         except (OSError, ValueError) as e:
             self.save_field.setText("%s   (%s; could not read it: %s)" % (path, when, e))
             return
-        finally:
-            QApplication.restoreOverrideCursor()
         self.save_field.setText("%s   (%s; %d teams, %d edited players)"
                                 % (path, when, len(self.edit.teams), self.edit.edited_players))
 
@@ -860,13 +888,13 @@ class Stealer(QMainWindow):
             return None
         self.status.setText("Reading the table of contents of %s's .cpk files (only the first time)..."
                             % self.src["label"])
-        QApplication.setOverrideCursor(Qt.WaitCursor)
-        QApplication.processEvents()
+        cache = os.path.join(os.path.dirname(settings_file()), "cpk-index", self.source)
         try:
-            cache = os.path.join(os.path.dirname(settings_file()), "cpk-index", self.source)
-            self.files = kits.FLFiles(g, cache)
-        finally:
-            QApplication.restoreOverrideCursor()
+            self.files = self._task("Reading %s's game files..." % self.src["label"],
+                                    lambda: kits.FLFiles(g, cache))
+        except (OSError, ValueError) as e:
+            QMessageBox.critical(self, APP, "Could not read the game files:\n%s" % e)
+            return None
         self.settings["game"] = g
         save_settings(self.settings)
         n = len(self.files.cpks)
@@ -904,11 +932,9 @@ class Stealer(QMainWindow):
         return "PES Master's mapping" if self.converter_name() == "pesmaster" else "PES 6 Stealer's own mapping"
 
     def convert_kits(self, files, ks):
-        QApplication.setOverrideCursor(Qt.WaitCursor)
-        try:
-            return kits.to_pes6(files, ks, converter=self.converter())
-        finally:
-            QApplication.restoreOverrideCursor()
+        conv = self.converter()        # read the setting here, not in the worker thread
+        return self._task("Converting the kits to PES 6...",
+                          lambda: kits.to_pes6(files, ks, converter=conv))
 
     def do_kits(self):
         r = self.team_kits("Steal kits")
@@ -972,18 +998,17 @@ class Stealer(QMainWindow):
             emb = kits.emblem(files, t.id)
         else:
             problems.append("No %s game folder: the package has no kits and no emblem." % self.src["label"])
-        QApplication.setOverrideCursor(Qt.WaitCursor)
+        game = self.game_field.text()  # read the field here, not in the worker thread
         try:
-            data, rep = pes6team.build(self.of, self.db, self.plan, self.gdb, emb, pks,
-                                       self.game_field.text())
+            data, rep = self._task("Building the team package...",
+                                   lambda: pes6team.build(self.of, self.db, self.plan, self.gdb, emb, pks,
+                                                          game))
             os.makedirs(os.path.dirname(os.path.abspath(f)), exist_ok=True)
             with open(f, "wb") as fh:
                 fh.write(data)
         except OSError as e:
             QMessageBox.critical(self, "Export squad", "Error: %s" % e)
             return
-        finally:
-            QApplication.restoreOverrideCursor()
         msg = ("%s\n\nSaved %s.\nIn PES Editor AIo: select a team, then Team > Import team... and choose "
                "this file. Your option file here was not changed.\n\nThe squad is placed for the formation "
                "of %s (the PES 6 team selected here). Kits: %s."
@@ -1323,13 +1348,11 @@ class KitsDialog(QDialog):
             return
         p.settings["pngFolder"] = d
         save_settings(p.settings)
-        QApplication.setOverrideCursor(Qt.WaitCursor)
         try:
-            saved, problems = kits.export(self.files, self.team.name, self.ks, d, True)
+            saved, problems = p._task("Saving the FL textures...",
+                                      lambda: kits.export(self.files, self.team.name, self.ks, d, True))
         except OSError as e:
             saved, problems = [], [str(e)]
-        finally:
-            QApplication.restoreOverrideCursor()
         folder = os.path.join(d, kits.safe(self.team.name))
         msg = "%d PNG saved in %s" % (len(saved), folder)
         if problems:

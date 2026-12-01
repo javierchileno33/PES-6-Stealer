@@ -117,6 +117,7 @@ class Gdb:
         lines = re.split(r"\r?\n", text)
         if lines and lines[-1] == "":
             lines.pop()
+        eol = "\r\n" if (not raw or b"\r\n" in raw) else "\n"
         changed = False
         insert_at = -1
         for i, line in enumerate(lines):
@@ -143,7 +144,7 @@ class Gdb:
             if not os.path.exists(bak):
                 with open(bak, "wb") as fh:
                     fh.write(raw)
-        out = "".join(l + "\r\n" for l in lines).encode(charset, errors="replace")
+        out = "".join(l + eol for l in lines).encode(charset, errors="replace")
         with open(mf, "wb") as fh:
             if bom:
                 fh.write(b"\xef\xbb\xbf")

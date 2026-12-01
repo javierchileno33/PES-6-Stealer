@@ -2,6 +2,21 @@
 
 Every new version adds 0.0.1.
 
+## 0.0.10 (2026-12-01)
+- **Reused ids no longer keep the old CWP (sweeper) flag**: `write_player` now clears every position bit, including `ROLES[1]`. A player that reuses the id of a leaving libero could keep `CWP=1`.
+- **Name matching is cached** per option file revision (`steal._name_index`): changing team no longer rebuilds the index of ~5,184 players on every click. The cache is invalidated by every write (`OptionFile.set`, names, squads, clubs, `apply`).
+- **Nationality cache moved onto the database** instead of `id(db)` (which Python may reuse after garbage collection).
+- **Heavy work runs in a worker thread** behind a progress dialog: reading the `.cpk` table of contents, the FL/WEPES database and FL's option file, kit conversion, texture export and `.pes6team` building. The window no longer freezes.
+- **CRILAYLA hardened**: truncated headers/data, out-of-range references and output overruns raise `ValueError` instead of an `IndexError` or silent corruption.
+- **Kit converter**: the sleeve grid is checked for empty regions (same guard as shorts), so retuning `TEMPLATE` cannot crash it.
+- **`map.txt` keeps its line endings** (CRLF or LF) instead of always writing CRLF.
+- **Kit install**: collision detection uses the real `uni` folder even when it does not exist yet.
+- **Player names**: UTF-16 is written character by character so a surrogate pair is never split at the 30-byte limit.
+- `national_name` no longer swallows every exception (only `OSError`/`ValueError`/`IndexError`/`TypeError`).
+- Dependencies have upper bounds (`PySide6<7`, `Pillow<13`, `numpy<3`); the release workflow pins PyInstaller.
+- New `test.yml` runs the self-test and imports the GUI on every push and pull request.
+- PES Master's mapping: the README now says it is taken at run time under their terms and is never redistributed.
+
 ## 0.0.9 (2026-11-30)
 - **File menu bar**: added a top *File* menu with *Open PES 6 option file...* (`Ctrl+O`), *Save to option file* (`Ctrl+S`), *Save to option file as...* (`Ctrl+Shift+S`), *Switch source game...*, and *Exit*.
 

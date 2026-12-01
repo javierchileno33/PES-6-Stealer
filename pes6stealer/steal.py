@@ -12,6 +12,7 @@ import math
 import re
 import time
 import unicodedata
+import weakref
 
 from . import fl
 from . import optionfile as O
@@ -303,7 +304,17 @@ def line(reg):
     return 0 if reg == 0 else 1 if reg <= 4 or reg == 6 else 2 if reg <= 9 else 3
 
 
-def match(of, pl, db):
+_INDEX = None  # (weakref to the option file, revision, names, surnames, names list, clubbed ids)
+
+
+def _name_index(of):
+    """Name indexes of every player and club membership, cached per option file revision."""
+    global _INDEX
+    rev = getattr(of, "revision", None)
+    if _INDEX is not None:
+        ref, cached_rev = _INDEX[0], _INDEX[1]
+        if ref() is of and cached_rev == rev:
+            return _INDEX[2:]
     by_name, by_surname = {}, {}
 
     def put(m, key, pid):
@@ -320,13 +331,23 @@ def match(of, pl, db):
         put(by_name, norm(n), pid)
         w = words(n)
         put(by_surname, norm(w[-1]), pid)
-    own_list = of.squad_ids(pl.squad)[:pl.size]
-    mine = set(pid for pid in own_list if pid != 0)
     clubbed = set()
     for s in range(73, 73 + O.CLUBS):
         for pid in of.squad_ids(s):
             if pid != 0:
                 clubbed.add(pid)
+    try:
+        ref = weakref.ref(of)
+    except TypeError:
+        ref = lambda: of      # objects without weak references just never reuse the cache
+    _INDEX = (ref, rev, by_name, by_surname, names, clubbed)
+    return by_name, by_surname, names, clubbed
+
+
+def match(of, pl, db):
+    by_name, by_surname, names, clubbed = _name_index(of)
+    own_list = of.squad_ids(pl.squad)[:pl.size]
+    mine = set(pid for pid in own_list if pid != 0)
     given = set()
 
     def page(pid):
@@ -462,16 +483,17 @@ NATION_ALIAS = (("republicofkorea", "southkorea"), ("korearepublic", "southkorea
                 ("irelandrepublic", "ireland"), ("republicofireland", "ireland"), ("ivorycoast", "cotedivoire"),
                 ("bosniaherzegovina", "bosniaandherzegovina"))
 
-_nation_cache = {}
-
-
 def pes_nation(db, fl_id):
-    key = (id(db), fl_id)
-    if key in _nation_cache:
-        return _nation_cache[key]
-    r = _pes_nation(db, fl_id)
-    _nation_cache[key] = r
-    return r
+    """PES 6 nationality index of an FL country, cached on the database itself."""
+    cache = getattr(db, "_nation_cache", None)
+    if cache is None:
+        try:
+            cache = db._nation_cache = {}
+        except (AttributeError, TypeError):
+            return _pes_nation(db, fl_id)
+    if fl_id not in cache:
+        cache[fl_id] = _pes_nation(db, fl_id)
+    return cache[fl_id]
 
 
 def _pes_nation(db, fl_id):
@@ -577,9 +599,8 @@ def write_player(of, pid, db, p, names):
         sh = pes_shirt(p)
         if sh:
             of.set_shirt_name(pid, sh)
-    for i, st in enumerate(O.ROLES):
-        if i != 1:
-            of.set(pid, st, 0)
+    for st in O.ROLES:
+        of.set(pid, st, 0)          # includes CWP (ROLES[1]), or a reused id would keep it
     for i in range(len(fl.POS)):
         if p.pos_rating[i] >= 1:
             of.set(pid, O.ROLES[ROLE[i]], 1)
@@ -620,6 +641,7 @@ def write_player(of, pid, db, p, names):
 def apply(of, db, pl, gdb=None):
     """Writes the plan into the option file (in memory). Returns a report."""
     rep = []
+    of.revision += 1        # invalidate cached name/squad indexes
     s, size = pl.squad, pl.size
     of.fix_form(s, True)
     sa, na = of.slot_adr(s), of.num_adr(s)
@@ -683,6 +705,7 @@ def apply(of, db, pl, gdb=None):
     rep.append("")
     rep.append("Abilities are converted from PES 2021 values (approximate). New players keep the generic "
                "look of the id they got: give them faces in PES Editor (Squad window).")
+    of.revision += 1
     return "\n".join(rep)
 
 

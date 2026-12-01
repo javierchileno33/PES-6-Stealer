@@ -7,7 +7,7 @@ import tempfile
 import zlib
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from pes6stealer import fl, fledit, ftex, kitconv, pes6team, steal  # noqa: E402
+from pes6stealer import cpk, fl, fledit, ftex, gdb as gdbmod, kitconv, pes6team, steal  # noqa: E402
 from pes6stealer import optionfile as O  # noqa: E402
 
 
@@ -134,6 +134,47 @@ def main():
         c0, c1, c2, c3 = fledit._r32(c1, 15), fledit._l32(c2, 11), fledit._l32(c3, 7), fledit._r32(c4, 13)
     got = np.frombuffer(fledit.crypt_stream(key, bytes(12)), dtype=np.uint32).tolist()
     assert got == ref, "key stream"
+    # CWP (ROLES[1]) is cleared for a reused id, like every other position bit
+    pid = 1234
+    of = O.OptionFile()
+    of.set(pid, O.cwp, 1)
+    p = fl.FLPlayer()
+    p.id, p.names = 999, ["Test Player", "TEST", "TEST", "Test Player"]
+    p.reg_pos, p.height, p.weight, p.age, p.nation, p.foot = 12, 180, 75, 25, 0, 0
+    p.weak_acc = p.weak_use = p.form = p.injury = 0
+    p.pos_rating = [0] * 13
+    p.pos_rating[12] = 1
+    p.abil, p.skill, p._ovr = [70] * 25, [False] * 48, None
+
+    class DB:
+        countries = {}
+    steal.write_player(of, pid, DB(), p, False)
+    assert of.get(pid, O.cwp) == 0 and of.get(pid, O.reg_pos) == 12
+    # the name index is reused until the option file changes
+    idx1 = steal._name_index(of)
+    assert steal._name_index(of)[0] is idx1[0]
+    of.set(pid, O.age, 3)
+    assert steal._name_index(of)[0] is not idx1[0]
+    # a surrogate pair is written whole, not split at 30 bytes
+    of.set_player_name(pid, "A\U0001F600B")
+    assert of.player_name(pid) == "A\U0001F600B"
+    # map.txt keeps LF line endings (and still gets the new line)
+    with tempfile.TemporaryDirectory() as gd:
+        os.makedirs(os.path.join(gd, "uni"))
+        mf = os.path.join(gd, "uni", "map.txt")
+        with open(mf, "wb") as fh:
+            fh.write(b'1,"kit_a"\n2,"kit_b"\n')
+        assert gdbmod.Gdb(gd).edit_map("uni", {1}, 1, ['1,"kit_c"'], "t")
+        with open(mf, "rb") as fh:
+            raw = fh.read()
+        assert b"\r\n" not in raw and b'1,"kit_c"' in raw
+    # truncated CRILAYLA data fails cleanly
+    try:
+        cpk.crilayla(b"CRILAYLA" + bytes(8))
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("crilayla accepted truncated data")
     print("selftest ok")
 
 
