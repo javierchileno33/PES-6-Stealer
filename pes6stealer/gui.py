@@ -84,18 +84,27 @@ def save_settings(s):
         pass
 
 
-def guess_gdb(of_path):
-    """kitserver/GDB of the patch: PES Editor's settings, else a kitserver/GDB above the save folder."""
+def _read_pes6_props():
+    props = {}
     for folder in (os.getcwd(), os.path.dirname(os.path.abspath(sys.argv[0]))):
         pf = os.path.join(folder, "PES6_patches.properties")
         if not os.path.isfile(pf):
             continue
-        props = {}
-        with open(pf, encoding="latin-1") as fh:
-            for line in fh:
-                if "=" in line and not line.startswith("#"):
-                    k, v = line.rstrip("\n").split("=", 1)
-                    props[k.replace("\\:", ":").replace("\\\\", "\\")] = v.replace("\\:", ":").replace("\\\\", "\\")
+        try:
+            with open(pf, encoding="latin-1") as fh:
+                for line in fh:
+                    if "=" in line and not line.startswith("#"):
+                        k, v = line.rstrip("\n").split("=", 1)
+                        props[k.replace("\\:", ":").replace("\\\\", "\\")] = v.replace("\\:", ":").replace("\\\\", "\\")
+        except OSError:
+            pass
+    return props
+
+
+def guess_gdb(of_path):
+    """kitserver/GDB of the patch: PES Editor's settings, else a kitserver/GDB above the save folder."""
+    props = _read_pes6_props()
+    if props:
         key = os.path.abspath(of_path)
         if os.sep == "\\":
             key = key.lower()
@@ -114,6 +123,107 @@ def guess_gdb(of_path):
         if up == d:
             return None
         d = up
+
+
+def guess_option_file(gdb_path):
+    """Finds a PES 6 option file (KONAMI-WIN32PES6OPT) from a Kitserver GDB folder hint."""
+    if not gdb_path or not os.path.isdir(gdb_path):
+        return None
+    target = os.path.normcase(os.path.abspath(gdb_path))
+    # 1. Reverse lookup in PES6_patches.properties
+    for k, v in _read_pes6_props().items():
+        if k.endswith("|gdb") and os.path.normcase(os.path.abspath(v)) == target:
+            cand = k[:-4]
+            if os.path.isfile(cand):
+                return cand
+    # 2. Walk up from GDB looking for a local save/folder1/KONAMI-WIN32PES6OPT
+    d = os.path.abspath(gdb_path)
+    game_names = []
+    for _ in range(4):
+        game_names.append(steal.norm(os.path.basename(d)))
+        for rel in (
+            os.path.join("save", "folder1", "KONAMI-WIN32PES6OPT"),
+            os.path.join("folder1", "KONAMI-WIN32PES6OPT"),
+            "KONAMI-WIN32PES6OPT",
+        ):
+            cand = os.path.join(d, rel)
+            if os.path.isfile(cand):
+                return cand
+        up = os.path.dirname(d)
+        if up == d:
+            break
+        d = up
+    # 3. Match patch folder name under Documents\KONAMI\*\save\folder1\KONAMI-WIN32PES6OPT
+    konami = os.path.join(os.path.expanduser("~"), "Documents", "KONAMI")
+    if os.path.isdir(konami):
+        found = []
+        for entry in os.listdir(konami):
+            cand = os.path.join(konami, entry, "save", "folder1", "KONAMI-WIN32PES6OPT")
+            if os.path.isfile(cand):
+                found.append((steal.norm(entry), cand))
+        for gn in game_names:
+            if len(gn) < 4:
+                continue
+            for en, cand in found:
+                if en and (en in gn or gn in en):
+                    return cand
+        if len(found) == 1:
+            return found[0][1]
+    return None
+
+
+def guess_game_from_hint(path, source):
+    """Finds the FL / PES 2021 game folder by walking up from a tables or save path, else default_game."""
+    if path:
+        d = os.path.abspath(path if os.path.isdir(path) else os.path.dirname(path))
+        for _ in range(7):
+            if kits.is_game(d):
+                return d
+            up = os.path.dirname(d)
+            if up == d:
+                break
+            d = up
+    return kits.default_game(source)
+
+
+def guess_key_for_edit(edit_path, source):
+    """Searches companion tools (PES2021EditorAIo, FL Mod Studio) for a key that opens edit_path."""
+    if not edit_path or not os.path.isfile(edit_path):
+        return None
+    try:
+        with open(edit_path, "rb") as fh:
+            raw = fh.read()
+    except OSError:
+        return None
+    cands = []
+    app = os.environ.get("APPDATA") or ""
+    if app:
+        key_names = ("fl_key.bin", "pes2021_key.bin") if source == "fl2027" else ("pes2021_key.bin", "fl_key.bin")
+        for folder in ("PES2021EditorAIo", "PES6Stealer"):
+            for kn in key_names:
+                cands.append(os.path.join(app, folder, kn))
+    dl = os.path.join(os.path.expanduser("~"), "Downloads")
+    if os.path.isdir(dl):
+        for entry in sorted(os.listdir(dl), reverse=True):
+            low = entry.lower()
+            if "modstudio" in low or "decrypter" in low:
+                p = os.path.join(dl, entry)
+                if os.path.isfile(p) and low.endswith(".exe"):
+                    cands.append(p)
+                elif os.path.isdir(p):
+                    cands.append(os.path.join(p, "decrypter21.exe"))
+    for c in cands:
+        if not os.path.isfile(c):
+            continue
+        try:
+            with open(c, "rb") as fh:
+                blob = fh.read()
+            k = fledit.find_key(blob, raw)
+            if k is not None:
+                return k
+        except OSError:
+            continue
+    return None
 
 
 # ---------------------------------------------------------------- squad table
@@ -408,8 +518,12 @@ class Stealer(QMainWindow):
         self.export_btn = QPushButton("Export squad...")
         self.export_btn.setToolTip("Saves the team (squad placed for the selected PES 6 team, kits and emblem) "
                                    "as a .pes6team package for PES Editor AIo (Team > Import team).")
+        self.export_league_btn = QPushButton("Export whole league...")
+        self.export_league_btn.setToolTip("Exports every team in the selected league to PES 6 format: converted "
+                                          "PES 6 kits (pa, pb, ga...) and .pes6team packages (when a PES 6 option "
+                                          "file is open).")
         self.kits_btn = QPushButton("Steal kits")
-        for b in (self.export_kits_btn, self.export_btn, self.kits_btn):
+        for b in (self.export_kits_btn, self.export_btn, self.export_league_btn, self.kits_btn):
             b.setMinimumHeight(32)
         self.steal_btn = QPushButton("Steal squad")
         f = self.steal_btn.font()
@@ -418,6 +532,7 @@ class Stealer(QMainWindow):
         self.steal_btn.setMinimumHeight(32)
         bottom.addWidget(self.export_kits_btn)
         bottom.addWidget(self.export_btn)
+        bottom.addWidget(self.export_league_btn)
         bottom.addSpacing(16)
         bottom.addWidget(self.kits_btn)
         bottom.addWidget(self.steal_btn)
@@ -436,6 +551,7 @@ class Stealer(QMainWindow):
         self.kits_btn.clicked.connect(self.do_kits)
         self.export_kits_btn.clicked.connect(self.do_export_kits)
         self.export_btn.clicked.connect(self.do_export)
+        self.export_league_btn.clicked.connect(self.do_export_league)
         self.save_btn.clicked.connect(self.save_option_file)
         self.league.currentIndexChanged.connect(self.fill_fl)
         self.fl_search.textChanged.connect(self.fill_fl)
@@ -587,6 +703,13 @@ class Stealer(QMainWindow):
         d = QFileDialog.getExistingDirectory(self, "Kitserver GDB folder of the PES 6 patch", self.gdb_field.text())
         if d:
             self.set_gdb(d)
+            if self.of is None:
+                of_hint = guess_option_file(d)
+                if of_hint and os.path.isfile(of_hint):
+                    self.open_option_file(of_hint)
+                    # Keep the user's chosen GDB if open_option_file resolved another
+                    if self.gdb is None or os.path.normcase(self.gdb.dir) != os.path.normcase(d):
+                        self.set_gdb(d)
 
     def set_gdb(self, d):
         if d and os.path.isdir(d):
@@ -683,6 +806,15 @@ class Stealer(QMainWindow):
         d = QFileDialog.getExistingDirectory(self, "Folder with the FL tables (Player.bin, Team.bin...)",
                                              self.fl_field.text())
         if d:
+            if not self.game_field.text():
+                g = guess_game_from_hint(d, self.source)
+                if g and os.path.isdir(g):
+                    self.game_field.setText(g)
+                    self.settings["game"] = g
+                    save_settings(self.settings)
+                    self.files = None
+                    if self.edit is None and self.source != "wepes":
+                        self.load_edit()
             self.load_fl(d)
 
     def use_game_tables(self):
@@ -775,6 +907,14 @@ class Stealer(QMainWindow):
         except OSError:
             pass
         if key is None:
+            key = guess_key_for_edit(path, self.source)
+            if key is not None:
+                try:
+                    with open(self.key_file(), "wb") as f:
+                        f.write(key)
+                except OSError:
+                    pass
+        if key is None:
             self.save_field.setText("%s   (%s; encrypted: give %s's key with Key...)" % (path, when, self.src["short"]))
             return
         try:
@@ -792,6 +932,13 @@ class Stealer(QMainWindow):
         if f:
             self.settings["flSave"] = f
             save_settings(self.settings)
+            if not self.game_field.text():
+                g = guess_game_from_hint(f, self.source)
+                if g and os.path.isdir(g):
+                    self.game_field.setText(g)
+                    self.settings["game"] = g
+                    save_settings(self.settings)
+                    self.files = None
             self.load_edit()
             self.reload_fl()
 
@@ -843,6 +990,7 @@ class Stealer(QMainWindow):
                 it = QListWidgetItem(t.name)
                 it.setData(Qt.UserRole, t.id)
                 self.fl_list.addItem(it)
+        self.update_buttons()
 
     def fl_team(self):
         it = self.fl_list.currentItem()
@@ -864,6 +1012,8 @@ class Stealer(QMainWindow):
             self.settings["game"] = d
             save_settings(self.settings)
             self.files = None
+            if self.source != "wepes" and self.edit is None:
+                self.load_edit()
             if self.source == "wepes" or not self.fl_field.text():
                 self.load_fl(None)
             self.update_buttons()
@@ -1017,12 +1167,11 @@ class Stealer(QMainWindow):
             msg += "\n\n" + "\n".join(problems)
         done(self, "Export squad", msg, os.path.dirname(f))
 
-    def guess_pes_team(self):
-        """Selects the PES 6 team whose name looks like the FL team's."""
+    def _match_pes_li(self, t):
+        """Returns the PES 6 team index whose name best matches t, or -1 if none."""
         import re
-        t = self.fl_team()
         if t is None or self.of is None:
-            return
+            return -1
         name = re.sub(r"(?i)\b(CD|CSD|CA|FC|CF|SC|AC|Club|Deportes|SAD)\b", "", t.name)
         f = steal.norm(name)
         best, best_len = -1, 0
@@ -1030,6 +1179,112 @@ class Stealer(QMainWindow):
             n = steal.norm(O.team_name(self.of, li, self.gdb))
             if len(n) >= 4 and (n in f or f in n) and len(n) > best_len:
                 best, best_len = li, len(n)
+        return best
+
+    def do_export_league(self):
+        """Exports every team in the selected league to PES 6 format (kits + .pes6team packages)."""
+        if self.db is None or self.league.currentIndex() <= 0:
+            QMessageBox.information(self, "Export whole league", "Select a specific league on the left first.")
+            return
+        lg = self.league.currentText()
+        teams = [t for t in self.db.teams_of(lg) if t.squad]
+        if not teams:
+            QMessageBox.information(self, "Export whole league", "No teams with squads in %s." % lg)
+            return
+        start = self.settings.get("leagueFolder") or self.out_dir("leagues")
+        d = QFileDialog.getExistingDirectory(self, "Folder to export %s (%d teams)" % (lg, len(teams)), start)
+        if not d:
+            return
+        self.settings["leagueFolder"] = d
+        save_settings(self.settings)
+
+        files = self.fl_files(quiet=True)
+        conv = self.converter()
+        keep = self.keep.isChecked()
+        stats = self.stats.isChecked()
+        game = self.game_field.text()
+        out_root = os.path.join(d, kits.ascii_name(lg))
+        kits_root = os.path.join(out_root, "kits")
+        os.makedirs(out_root, exist_ok=True)
+
+        prog = QProgressDialog("Exporting %s..." % lg, "Cancel", 0, len(teams), self)
+        prog.setWindowTitle("Export whole league")
+        prog.setWindowModality(Qt.WindowModal)
+        prog.setMinimumDuration(0)
+
+        pkgs_written = 0
+        kits_written = 0
+        summary_lines = ["League: %s (%d teams)" % (lg, len(teams)), "Converter: %s" % self.converter_label(), ""]
+        all_problems = []
+        canceled = False
+
+        for i, t in enumerate(teams):
+            if prog.wasCanceled():
+                canceled = True
+                break
+            prog.setLabelText("Exporting %d/%d: %s..." % (i + 1, len(teams), t.name))
+            prog.setValue(i)
+            QApplication.processEvents()
+
+            tname = kits.ascii_name(t.name)
+            pks, problems, emb = [], [], None
+            if files is not None:
+                ks = kits.team_kits(files, t.id)
+                if ks:
+                    pks, problems = kits.to_pes6(files, ks, converter=conv)
+                emb = kits.emblem(files, t.id)
+            if pks:
+                kits.save_pes6(pks, os.path.join(kits_root, tname))
+                kits_written += len(pks)
+
+            pkg_note = "no PES 6 option file open"
+            if self.of is not None:
+                li = self._match_pes_li(t)
+                if li < 0:
+                    li = 0
+                plan = steal.plan(self.of, li, self.db, t, keep)
+                plan.stats = stats
+                if plan.entries:
+                    data, _ = pes6team.build(self.of, self.db, plan, self.gdb, emb, pks, game)
+                    pkg_path = os.path.join(out_root, tname + ".pes6team")
+                    with open(pkg_path, "wb") as fh:
+                        fh.write(data)
+                    pkgs_written += 1
+                    pkg_note = "%s.pes6team (%d players)" % (tname, len(plan.entries))
+                else:
+                    pkg_note = "0 players placed"
+
+            kit_desc = ", ".join(k.folder for k in pks) if pks else "no kits"
+            summary_lines.append("%s: %s | kits: %s" % (t.name, pkg_note, kit_desc))
+            for pr in problems:
+                all_problems.append("%s: %s" % (t.name, pr))
+
+        prog.setValue(len(teams))
+        prog.close()
+        try:
+            with open(os.path.join(out_root, "summary.txt"), "w", encoding="utf-8") as fh:
+                fh.write("\n".join(summary_lines) + "\n")
+                if all_problems:
+                    fh.write("\nWarnings:\n" + "\n".join(all_problems) + "\n")
+        except OSError:
+            pass
+
+        msg = ("%s%s exported to:\n%s\n\n"
+               "Teams processed: %d / %d\n"
+               "PES 6 kits saved: %d (in kits\\<team>\\pa, pb, ga...)\n"
+               ".pes6team packages: %d%s\n"
+               "Converter: %s."
+               % ("Canceled. Partial " if canceled else "", lg, out_root,
+                  len(summary_lines) - 3, len(teams), kits_written, pkgs_written,
+                  "" if self.of is not None else " (open a PES 6 option file to also export .pes6team squads)",
+                  self.converter_label()))
+        if all_problems:
+            msg += "\n\nWarnings (%d, see summary.txt):\n%s" % (len(all_problems), "\n".join(all_problems[:8]))
+        done(self, "Export whole league", msg, out_root)
+
+    def guess_pes_team(self):
+        """Selects the PES 6 team whose name looks like the FL team's."""
+        best = self._match_pes_li(self.fl_team())
         if best < 0:
             return
         if self.pes_search.text():
@@ -1073,6 +1328,7 @@ class Stealer(QMainWindow):
         self.kits_btn.setEnabled(has_kits)
         self.export_kits_btn.setEnabled(has_kits)
         self.export_btn.setEnabled(self.plan is not None and bool(self.plan.entries))
+        self.export_league_btn.setEnabled(self.db is not None and self.league.currentIndex() > 0)
         self.steal_btn.setEnabled(self.plan is not None and bool(self.plan.entries))
         self.save_btn.setEnabled(self.of is not None and self.dirty)
         self.act_save.setEnabled(self.of is not None and self.dirty)

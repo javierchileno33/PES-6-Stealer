@@ -2,6 +2,10 @@
 
 Every new version adds 0.0.1.
 
+## 0.0.12 (2026-12-01)
+- **Export whole league (`Export whole league...`)**: exports every team of the selected league to PES 6 format in one step with a cancelable progress dialog — saves converted PES 6 kits (`kits/<team>/pa, pb, ga...` with `all.png` and `config.txt`), `.pes6team` packages for PES Editor AIo (when a PES 6 option file is open), and a `summary.txt` report. Works with Football Life 2027 (including FL Mod Studio Sider kits), eFootball PES 2021, and WEPES folders.
+- **Cross-field automatic file discovery**: filling one path automatically infers related files when empty — choosing *Kitserver GDB* locates `KONAMI-WIN32PES6OPT` (via `PES6_patches.properties`, sibling `save/folder1`, or `Documents\KONAMI`), choosing *Tables* or *EDIT00000000* locates the game folder, and opening *EDIT00000000* without a saved key searches companion tools (`PES2021EditorAIo`, `FL26ModStudio` `decrypter21.exe`) for a matching key.
+
 ## 0.0.11 (2026-12-01)
 - **Full FL Mod Studio & PES 2021 Editor AIo support**:
   - **Sider Kitserver (`content/kits/map.txt` and `content/kit-server/map.txt`)**: reads kits installed by FL Mod Studio worlds (such as `_FL26Megapack`, 4,400+ mapped teams) and PES 2021 Editor AIo (`order.ini`, `gk_order.ini`, `config.txt`, `.ftex`/`.png`), falling back to game `.cpk`/`livecpk` `realUni` kits.
