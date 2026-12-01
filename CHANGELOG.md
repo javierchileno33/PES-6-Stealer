@@ -2,6 +2,9 @@
 
 Every new version adds 0.0.1.
 
+## 0.0.9 (2026-11-30)
+- **File menu bar**: added a top *File* menu with *Open PES 6 option file...* (`Ctrl+O`), *Save to option file* (`Ctrl+S`), *Save to option file as...* (`Ctrl+Shift+S`), *Switch source game...*, and *Exit*.
+
 ## 0.0.8 (2026-11-30)
 - **Uninstalled PES 2021 Option File (`WEPES` folder) support**: new third source option in the startup selector (*PES 2021 Option File (WEPES folder)*). Reads `.ted` team export files and `.png` kits & emblems directly with no game installation, no patches, and no external decryption key.
   - Decrypts PES 2021/2020 `.ted` files using their embedded header key and extracts full squads, shirt numbers, player stats, positions, nationalities, skills, emblems and kits (home, away, third, goalkeeper).

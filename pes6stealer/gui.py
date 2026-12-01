@@ -276,6 +276,24 @@ class Stealer(QMainWindow):
         self.files = None
         self.edit = None
 
+        # menu bar
+        file_menu = self.menuBar().addMenu("&File")
+        act_open = file_menu.addAction("&Open PES 6 option file...")
+        act_open.setShortcut("Ctrl+O")
+        act_open.triggered.connect(self.choose_option_file)
+        self.act_save = file_menu.addAction("&Save to option file")
+        self.act_save.setShortcut("Ctrl+S")
+        self.act_save.triggered.connect(self.save_option_file)
+        self.act_save_as = file_menu.addAction("Save to option file &as...")
+        self.act_save_as.setShortcut("Ctrl+Shift+S")
+        self.act_save_as.triggered.connect(self.save_option_file_as)
+        file_menu.addSeparator()
+        act_switch = file_menu.addAction("Switch source &game...")
+        act_switch.triggered.connect(self.switch_source)
+        file_menu.addSeparator()
+        act_exit = file_menu.addAction("E&xit")
+        act_exit.triggered.connect(self.close)
+
         w = QWidget()
         self.setCentralWidget(w)
         root = QVBoxLayout(w)
@@ -593,6 +611,31 @@ class Stealer(QMainWindow):
         self.update_buttons()
         name = os.path.basename(self.of.path)
         self.status.setText("Saved %s (the original is kept as %s.bak-<date>)." % (name, name))
+        return True
+
+    def save_option_file_as(self):
+        if self.of is None:
+            return False
+        start = self.of.path or os.path.join(os.path.expanduser("~"), "Documents", "KONAMI", "KONAMI-WIN32PES6OPT")
+        f, _ = QFileDialog.getSaveFileName(self, "Save PES 6 option file as", start)
+        if not f:
+            return False
+        try:
+            if os.path.isfile(f):
+                bak = f + ".bak-" + time.strftime("%Y%m%d-%H%M%S")
+                shutil.copy2(f, bak)
+            self.of.save(f)
+        except OSError as e:
+            QMessageBox.critical(self, APP, "Error: %s" % e)
+            return False
+        self.of.path = f
+        self.of_field.setText(f)
+        self.settings["optionFile"] = os.path.abspath(f)
+        save_settings(self.settings)
+        self.dirty = False
+        self.backed_up = True
+        self.update_buttons()
+        self.status.setText("Saved %s." % os.path.basename(f))
         return True
 
     def closeEvent(self, ev):
@@ -1007,6 +1050,8 @@ class Stealer(QMainWindow):
         self.export_btn.setEnabled(self.plan is not None and bool(self.plan.entries))
         self.steal_btn.setEnabled(self.plan is not None and bool(self.plan.entries))
         self.save_btn.setEnabled(self.of is not None and self.dirty)
+        self.act_save.setEnabled(self.of is not None and self.dirty)
+        self.act_save_as.setEnabled(self.of is not None)
         self.rename.setEnabled(li is not None and li < O.CLUBS)
         self.steal_btn.setText("Steal squad" if li is None or self.of is None
                                else "Steal squad into " + O.team_name(self.of, li, self.gdb))
