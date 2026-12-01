@@ -21,9 +21,10 @@ HEADER = 320
 FILE_HEADER = 208
 KEY_SIZE = 64
 
-P_START, P_SIZE = 0x7C, 312
+P_START, P_SIZE, P_MAX = 0x7C, 312, 30000
 T_START, T_SIZE = 0x8ED2FC, 588
 R_START, R_SIZE = 0x9D4648, 284
+GP_START, GP_SIZE, GP_LINEUP_OFF = 0xA09880, 628, 0x1E4
 
 
 # ---------------------------------------------------------------- Mersenne Twister (mt19937ar)
@@ -194,19 +195,29 @@ def _cstr(b):
 
 
 class FLEdit:
-    """Teams and squads of FL's option file."""
+    """Edited/created players, teams, squads and Game Plan lineup order of FL / PES 2021 EDIT00000000."""
 
     def __init__(self, data):
+        from . import fl
         if len(data) < R_START:
             raise ValueError("unexpected FL option file layout")
         self.edited_players = struct.unpack_from("<H", data, 0x60)[0]
         n = struct.unpack_from("<H", data, 0x64)[0]
+        self.players = {}
+        for i in range(min(self.edited_players, P_MAX)):
+            a = P_START + i * P_SIZE
+            if a + P_SIZE > len(data):
+                break
+            rec = data[a:a + P_SIZE]
+            pid = struct.unpack_from("<I", rec, 8)[0]
+            if pid:
+                self.players[pid] = fl.parse_player_rec(rec)
         self.teams = {}
         for i in range(n):
             a = T_START + i * T_SIZE
             tid = struct.unpack_from("<I", data, a)[0]
             self.teams[tid] = _cstr(data[a + 104:a + 174])
-        self.squads = {}
+        raw_squads = {}
         for i in range(n):
             a = R_START + i * R_SIZE
             if a + R_SIZE > len(data):
@@ -216,7 +227,34 @@ class FLEdit:
                 raise ValueError("unexpected FL option file layout (squads)")
             ids = struct.unpack_from("<40I", data, a + 4)
             nums = struct.unpack_from("<40H", data, a + 164)
-            self.squads[tid] = [(pid, num) for pid, num in zip(ids, nums) if pid]
+            raw_squads[tid] = list(zip(ids, nums))
+        # Apply Game Plan starting XI order (0xA09880 + 0x1E4) when present
+        gp_order = {}
+        if len(data) >= GP_START + GP_SIZE:
+            for i in range(n):
+                a = GP_START + i * GP_SIZE
+                if a + GP_SIZE > len(data):
+                    break
+                tid = struct.unpack_from("<I", data, a)[0]
+                if tid in raw_squads:
+                    gp_order[tid] = list(data[a + GP_LINEUP_OFF:a + GP_LINEUP_OFF + 40])
+        self.squads = {}
+        for tid, slots in raw_squads.items():
+            order = gp_order.get(tid)
+            if order:
+                ordered, seen = [], set()
+                for idx in order:
+                    if idx < len(slots) and idx not in seen:
+                        pid, num = slots[idx]
+                        if pid:
+                            ordered.append((pid, num))
+                        seen.add(idx)
+                for idx, (pid, num) in enumerate(slots):
+                    if idx not in seen and pid:
+                        ordered.append((pid, num))
+                self.squads[tid] = ordered
+            else:
+                self.squads[tid] = [(pid, num) for pid, num in slots if pid]
 
 
 def load(path, key):

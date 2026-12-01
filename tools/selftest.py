@@ -116,6 +116,37 @@ def main():
         wks = kits.team_kits(wfiles, 121)
         assert len(wks) == 2 and wks[0].kind == "1st" and wks[1].kind == "GK1st"
         assert kits.emblem(wfiles, 121) is not None and kits.texture(wfiles, wks[0].texture).size == (64, 64)
+    # Sider kitserver map.txt + order.ini + config.txt + fl26world.txt league names
+    with tempfile.TemporaryDirectory() as sd:
+        kdir = os.path.join(sd, "SiderAddons", "content", "kits")
+        os.makedirs(os.path.join(kdir, "World", "ClubA", "p1"))
+        os.makedirs(os.path.join(kdir, "World", "ClubA", "g1"))
+        with open(os.path.join(sd, "SiderAddons", "sider.ini"), "w", encoding="utf-8") as fh:
+            fh.write('cpk.root = ".\\livecpk\\_FL26Megapack"\ncpk.root = ".\\livecpk\\PES21EditorAIo"\n')
+        os.makedirs(os.path.join(sd, "SiderAddons", "livecpk", "_FL26Megapack"))
+        os.makedirs(os.path.join(sd, "SiderAddons", "livecpk", "PES21EditorAIo"))
+        with open(os.path.join(kdir, "map.txt"), "w", encoding="utf-8") as fh:
+            fh.write('71581, "World\\ClubA"\n')
+        with open(os.path.join(kdir, "World", "ClubA", "order.ini"), "w", encoding="utf-8") as fh:
+            fh.write("p1\n")
+        with open(os.path.join(kdir, "World", "ClubA", "gk_order.ini"), "w", encoding="utf-8") as fh:
+            fh.write("g1\n")
+        with open(os.path.join(kdir, "World", "ClubA", "p1", "config.txt"), "w", encoding="utf-8") as fh:
+            fh.write("KitFile=home_kit\n")
+        Image.new("RGB", (64, 64), (10, 80, 200)).save(os.path.join(kdir, "World", "ClubA", "p1", "home_kit.png"))
+        Image.new("RGB", (64, 64), (20, 200, 80)).save(os.path.join(kdir, "World", "ClubA", "g1", "gk_kit.png"))
+        roots = kits.sider_roots(sd)
+        assert os.path.basename(roots[0]) == "PES21EditorAIo", "PES21EditorAIo promoted first"
+        smap = kits.sider_kits_map(sd)
+        assert 71581 in smap
+        sk = kits._sider_team_kits(smap[71581], 71581)
+        assert len(sk) == 2 and sk[0].kind == "1st" and sk[1].kind == "GK1st"
+        assert kits.texture(None, sk[0].texture).size == (64, 64)
+        wtxt = os.path.join(sd, "SiderAddons", "livecpk", "_FL26Megapack", "fl26world.txt")
+        with open(wtxt, "w", encoding="utf-8") as fh:
+            fh.write("league 60 cid=132 region=31 country=3 name=Bangladesh Premier League\n")
+        by_cid, by_num = fl.read_fl26world_names([wtxt])
+        assert by_cid[132] == "Bangladesh Premier League" and by_num[60] == "Bangladesh Premier League"
     # Mersenne Twister: mt19937ar's reference output for init_by_array(0x123, 0x234, 0x345, 0x456)
     ref_mt = fledit._MT([0x123, 0x234, 0x345, 0x456]).words(1000)
     assert ref_mt[:3].tolist() == [1067595299, 955945823, 477289528] and int(ref_mt[-1]) == 3460025646

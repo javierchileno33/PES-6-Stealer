@@ -159,6 +159,52 @@ def pretty(code):
 PESDB = "common/etc/pesdb/"
 
 
+def parse_player_rec(rec):
+    """Parses one 312-byte Player.bin / EDIT00000000 player record into an FLPlayer."""
+    v = int.from_bytes(rec, "little")
+    p = FLPlayer()
+    p.id = struct.unpack_from("<I", rec, 8)[0]
+    p.names = [cstr(rec, 68 + 61 * k, 61) for k in range(4)]
+    p.reg_pos = bits(v, 434, 4)
+    p.height = bits(v, 216, 7) + 100
+    p.weight = bits(v, 256, 7) + 30
+    p.age = bits(v, 408, 6) + 15
+    p.nation = bits(v, 233, 9)
+    p.foot = bits(v, 514, 1)
+    p.weak_use = bits(v, 454, 2)
+    p.weak_acc = bits(v, 462, 2)
+    p.form = bits(v, 438, 3)
+    p.injury = bits(v, 458, 2)
+    p.style = bits(v, 155, 5)
+    p.pos_rating = [bits(v, b, 2) for b in POS_BIT]
+    p.abil = [bits(v, b, 6) + 40 for b in ABIL_BIT]
+    p.skill = [bits(v, b, 1) == 1 for b in SKILL_BIT]
+    p._ovr = None
+    return p
+
+
+def read_fl26world_names(paths):
+    """Parses FL Mod Studio's fl26world.txt -> ({cid: name}, {league_num: name})."""
+    import re
+    by_cid, by_num = {}, {}
+    pat = re.compile(r"^league\s+(\d+)\s+.*?\bcid=(\d+)\b.*?\bname=(.+?)\s*$")
+    for p in paths:
+        if not p or not os.path.isfile(p):
+            continue
+        try:
+            with open(p, encoding="utf-8", errors="replace") as fh:
+                for line in fh:
+                    m = pat.match(line.strip())
+                    if m:
+                        lnum, cid, name = int(m.group(1)), int(m.group(2)), m.group(3).strip()
+                        if name:
+                            by_cid.setdefault(cid, name)
+                            by_num.setdefault(lnum, name)
+        except OSError:
+            pass
+    return by_cid, by_num
+
+
 class FLDatabase:
     """FL squads. source: a folder with the tables (FL Mod Studio) or a kits.FLFiles (the game's .cpk files)."""
 
@@ -200,26 +246,7 @@ class FLDatabase:
 
     def _read_players(self, d):
         for r in range(0, len(d) - P_REC + 1, P_REC):
-            rec = d[r:r + P_REC]
-            v = int.from_bytes(rec, "little")
-            p = FLPlayer()
-            p.id = struct.unpack_from("<I", rec, 8)[0]
-            p.names = [cstr(rec, 68 + 61 * k, 61) for k in range(4)]
-            p.reg_pos = bits(v, 434, 4)
-            p.height = bits(v, 216, 7) + 100
-            p.weight = bits(v, 256, 7) + 30
-            p.age = bits(v, 408, 6) + 15
-            p.nation = bits(v, 233, 9)
-            p.foot = bits(v, 514, 1)
-            p.weak_use = bits(v, 454, 2)
-            p.weak_acc = bits(v, 462, 2)
-            p.form = bits(v, 438, 3)
-            p.injury = bits(v, 458, 2)
-            p.style = bits(v, 155, 5)
-            p.pos_rating = [bits(v, b, 2) for b in POS_BIT]
-            p.abil = [bits(v, b, 6) + 40 for b in ABIL_BIT]
-            p.skill = [bits(v, b, 1) == 1 for b in SKILL_BIT]
-            p._ovr = None
+            p = parse_player_rec(d[r:r + P_REC])
             self.players[p.id] = p
 
     def _read_teams(self, d):
@@ -250,12 +277,33 @@ class FLDatabase:
             return ""
         return n[2] if n[2] else n[0]
 
+    def _world_txt_paths(self):
+        paths = []
+        if self.dir is not None:
+            d = self.dir
+            for _ in range(4):
+                paths.append(os.path.join(d, "fl26world.txt"))
+                up = os.path.dirname(d)
+                if up == d:
+                    break
+                d = up
+        else:
+            for r in getattr(self.source, "roots", ()):
+                paths.append(os.path.join(r, "fl26world.txt"))
+            sa = getattr(self.source, "sider", None)
+            if sa:
+                paths.append(os.path.join(sa, "modules", "fl26world.txt"))
+        return paths
+
     def _read_leagues(self, comp, entry):
+        import re
+        world_cid, world_num = read_fl26world_names(self._world_txt_paths())
         code, area = {}, {}
         for r in range(0, len(comp) - COMP_REC + 1, COMP_REC):
             cid = comp[r + 5] | (comp[r + 7] << 8)
             code[cid] = cstr(comp, r + 8, 28)
             area[cid] = comp[r + 3] >> 3
+        fl_code_re = re.compile(r"^FL_(\d+)_LEAGUE$", re.IGNORECASE)
         league, national = {}, set()
         for r in range(0, len(entry) - E_REC + 1, E_REC):
             team, _, cs = struct.unpack_from("<III", entry, r)
@@ -264,7 +312,12 @@ class FLDatabase:
             if k is None:
                 continue
             if k.endswith("_LEAGUE") and not k.startswith("CUSTOM") and team not in league:
-                league[team] = pretty(k)
+                wname = world_cid.get(c)
+                if not wname:
+                    m = fl_code_re.match(k)
+                    if m:
+                        wname = world_num.get(int(m.group(1)))
+                league[team] = wname if wname else pretty(k)
             if area.get(c) == 25:
                 national.add(team)
         names = set()
@@ -278,9 +331,11 @@ class FLDatabase:
         self.leagues = sorted(names) + ["National teams", "Other teams"]
 
     def apply_edit(self, edit):
-        """Takes the squads and team names of FL's option file (fledit.FLEdit): what the game uses after
-        changes made in the game or by tools that write that file. Returns (teams changed, players
-        that are not in the database and were left out)."""
+        """Takes the edited/created players, squads and team names of FL's option file (fledit.FLEdit):
+        what the game uses after changes made in the game or by tools like PES 2021 Editor AIo.
+        Returns (teams changed, players that are not in the database and were left out)."""
+        for pid, p in getattr(edit, "players", {}).items():
+            self.players[pid] = p
         changed, missing = 0, 0
         for tid, sq in edit.squads.items():
             t = self.teams.get(tid)

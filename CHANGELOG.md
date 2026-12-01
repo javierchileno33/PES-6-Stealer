@@ -2,6 +2,13 @@
 
 Every new version adds 0.0.1.
 
+## 0.0.11 (2026-12-01)
+- **Full FL Mod Studio & PES 2021 Editor AIo support**:
+  - **Sider Kitserver (`content/kits/map.txt` and `content/kit-server/map.txt`)**: reads kits installed by FL Mod Studio worlds (such as `_FL26Megapack`, 4,400+ mapped teams) and PES 2021 Editor AIo (`order.ini`, `gk_order.ini`, `config.txt`, `.ftex`/`.png`), falling back to game `.cpk`/`livecpk` `realUni` kits.
+  - **Real FL Mod Studio league names (`fl26world.txt`)**: resolves custom world leagues (`Fl 060 League`, `Fl 216 League`, etc.) to their real names (*Bangladesh Premier League*, *Canadian Premier League*, *Liga FPD*, *A-League Men*, etc.).
+  - **`PES21EditorAIo` overlay priority**: promotes `SiderAddons\livecpk\PES21EditorAIo` ahead of base worlds in `sider.ini` so edits made in PES 2021 Editor AIo always take precedence.
+  - **Edited/created players & Game Plan lineup order in `EDIT00000000`**: reads the 312-byte edited/created players section (`0x7C`) and Game Plan starting XI order (`0xA09880`) so in-game and PES 2021 Editor AIo player/lineup edits are applied on top of the database.
+
 ## 0.0.10 (2026-12-01)
 - **Reused ids no longer keep the old CWP (sweeper) flag**: `write_player` now clears every position bit, including `ROLES[1]`. A player that reuses the id of a leaving libero could keep `CWP=1`.
 - **Name matching is cached** per option file revision (`steal._name_index`): changing team no longer rebuilds the index of ~5,184 players on every click. The cache is invalidated by every write (`OptionFile.set`, names, squads, clubs, `apply`).
