@@ -2,6 +2,14 @@
 
 Every new version adds 0.0.1.
 
+## 0.0.7 (2026-11-30)
+- **Startup reset and source game selector (Football Life 2027 / eFootball PES 2021)**: every launch resets all session settings and asks whether to work with **SP Football Life 2027** or **eFootball PES 2021**, preventing mixed folders, databases or option file keys. A *Switch game...* button also lets you change source mid-session.
+- **Full eFootball PES 2021 support**:
+  - Auto-detects Steam's `eFootball PES 2021` installation and `Documents\KONAMI\eFootball PES 2021 SEASON UPDATE\<id>\save\EDIT00000000` (and Sider `sider.ini` in `SiderAddons/`, `sider/`, or the game root).
+  - Keeps separate option file encryption keys (`fl_key.bin` vs `pes2021_key.bin`) and separate `.cpk` index caches (`cpk-index/fl2027` vs `cpk-index/pes2021`).
+  - Fixes PES 2021 player names: reads the Latin display name (`names[3]`) instead of the Japanese slot (`names[0]`).
+  - Fixes monochrome team emblems (e.g. Juventus `_r_w_ll` / `_r_b_ll`).
+
 ## 0.0.6 (2026-11-30)
 - **FL's option file is read** (`EDIT00000000`): give its key once with *Key...* (a 64-byte key file, or the `decrypter21.exe` modified for Football Life 2027, from which the key is taken). The squads, shirt numbers and team names in it are used over the database, so changes made in the game (or by tools that write that file) are stolen too. The key is kept in `%APPDATA%\PES6Stealer\fl_key.bin`; it is not part of the program.
 - FL's option file does not hold kits: kits keep coming from the game files and Sider's livecpk folders.

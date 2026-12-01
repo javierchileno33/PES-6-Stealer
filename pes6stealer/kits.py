@@ -39,6 +39,49 @@ def mod_studio_game():
         return None
 
 
+def _steam_libraries():
+    """Steam library roots from libraryfolders.vdf plus common Steam paths."""
+    roots = []
+    for base in (r"C:\Program Files (x86)\Steam", r"C:\Program Files\Steam"):
+        if os.path.isdir(base):
+            roots.append(base)
+        vdf = os.path.join(base, "steamapps", "libraryfolders.vdf")
+        if os.path.isfile(vdf):
+            try:
+                with open(vdf, encoding="utf-8", errors="replace") as f:
+                    for m in re.finditer(r'"path"\s+"([^"]+)"', f.read()):
+                        p = m.group(1).replace("\\\\", "\\")
+                        if os.path.isdir(p) and p not in roots:
+                            roots.append(p)
+            except OSError:
+                pass
+    for drive in ("C", "D", "E", "F"):
+        for sub in ("SteamLibrary", "Steam"):
+            p = "%s:\\%s" % (drive, sub)
+            if os.path.isdir(p) and p not in roots:
+                roots.append(p)
+    return roots
+
+
+def default_game(source="fl2027"):
+    """Default game folder for 'fl2027' or 'pes2021', or None if not found."""
+    if source == "pes2021":
+        for lib in _steam_libraries():
+            p = os.path.join(lib, "steamapps", "common", "eFootball PES 2021")
+            if is_game(p):
+                return p
+        return None
+    g = mod_studio_game()
+    if g and is_game(g):
+        return g
+    for drive in ("D", "C", "E", "F"):
+        for name in ("SP Football Life 2027", "SP Football Life 2026"):
+            p = "%s:\\%s" % (drive, name)
+            if is_game(p):
+                return p
+    return None
+
+
 def is_game(folder):
     return bool(folder) and os.path.isdir(os.path.join(folder, "Data")) and any(
         n.lower().endswith(".exe") for n in os.listdir(folder))
@@ -46,10 +89,12 @@ def is_game(folder):
 
 def sider_roots(game):
     """Loose-file folders of Sider (cpk.root lines of sider.ini), in priority order."""
-    sa = os.path.join(game, "SiderAddons")
-    ini = os.path.join(sa, "sider.ini")
     roots = []
-    if os.path.isfile(ini):
+    for sub in ("SiderAddons", "sider", ""):
+        sa = os.path.join(game, sub) if sub else game
+        ini = os.path.join(sa, "sider.ini")
+        if not os.path.isfile(ini):
+            continue
         with open(ini, encoding="utf-8", errors="replace") as f:
             for line in f:
                 line = line.strip()
@@ -57,8 +102,10 @@ def sider_roots(game):
                     continue
                 v = line.split("=", 1)[1].strip().strip('"')
                 p = v if os.path.isabs(v) else os.path.normpath(os.path.join(sa, v))
-                if os.path.isdir(p):
+                if os.path.isdir(p) and p not in roots:
                     roots.append(p)
+        if roots:
+            break
     return roots
 
 
@@ -231,7 +278,7 @@ EMBLEM = "common/render/symbol/flag/e_%06d%s.png"
 
 def emblem(files, team_id):
     """The team's emblem as PNG bytes (the biggest the game has), or None."""
-    for suffix in ("_r_ll", "_r_l", "_r"):
+    for suffix in ("_r_ll", "_r_l", "_r", "_r_w_ll", "_r_b_ll", "_r_w_l", "_r_b_l", "_r_w", "_r_b"):
         b = files.read(EMBLEM % (team_id, suffix))
         if b:
             return b
@@ -304,7 +351,7 @@ def save_pes6(pks, folder):
     return written
 
 
-def install(gdb, kit_id, team_name, pks, stamp):
+def install(gdb, kit_id, team_name, pks, stamp, tag="FL"):
     """Puts the kits into GDB/uni next to the team's current kits and points uni/map.txt to them
     (the old line is commented out, map.txt.bak-<stamp> keeps the original). Returns the folder (map path)."""
     old = gdb.mapped("uni", kit_id)
@@ -314,7 +361,7 @@ def install(gdb, kit_id, team_name, pks, stamp):
         k = o.rfind("\\")
         if k > 0:
             parent = o[:k] + "\\"
-    base = "%s%d %s (FL)" % (parent, kit_id, ascii_name(team_name))
+    base = "%s%d %s (%s)" % (parent, kit_id, ascii_name(team_name), tag)
     rel, n = base, 2
     while os.path.exists(gdb.resolve("uni", rel) or ""):
         rel, n = "%s %d" % (base, n), n + 1

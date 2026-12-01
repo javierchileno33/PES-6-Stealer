@@ -21,6 +21,25 @@ from .gdb import Gdb, auto_gdb
 
 APP = "PES 6 Stealer"
 
+SOURCES = {
+    "fl2027": {
+        "label": "Football Life 2027",
+        "short": "FL 2027",
+        "tag": "FL",
+        "key_file": "fl_key.bin",
+        "save_hint": "Documents\\SPGAME\\Football Life\\2027\\save\\EDIT00000000",
+        "key_title": "FL 2027 key: a 64-byte key file or the decrypter21.exe for Football Life 2027",
+    },
+    "pes2021": {
+        "label": "eFootball PES 2021",
+        "short": "PES 2021",
+        "tag": "PES 2021",
+        "key_file": "pes2021_key.bin",
+        "save_hint": "Documents\\KONAMI\\eFootball PES 2021 SEASON UPDATE\\<id>\\save\\EDIT00000000",
+        "key_title": "PES 2021 key: a 64-byte key file or decrypter21.exe for eFootball PES 2021",
+    },
+}
+
 
 # ---------------------------------------------------------------- settings
 
@@ -33,6 +52,12 @@ def settings_dir():
 
 def settings_file():
     return os.path.join(settings_dir(), "settings.json")
+
+
+def reset_settings():
+    """Clears all saved session settings so each launch starts fresh."""
+    save_settings({})
+    return {}
 
 
 def load_settings():
@@ -86,12 +111,17 @@ def guess_gdb(of_path):
 # ---------------------------------------------------------------- squad table
 
 class PlanModel(QAbstractTableModel):
-    COLS = ("", "No.", "Name (FL)", "Pos", "Age", "cm", "Nationality (PES 6)", "Ovr", "In the option file")
+    COLS = ("", "No.", "Name", "Pos", "Age", "cm", "Nationality (PES 6)", "Ovr", "In the option file")
 
-    def __init__(self):
+    def __init__(self, source_short="FL 2027"):
         super().__init__()
         self.plan = None
         self.db = None
+        self.source_short = source_short
+
+    def set_source(self, source_short):
+        self.source_short = source_short
+        self.headerDataChanged.emit(Qt.Horizontal, 2, 2)
 
     def set_plan(self, plan, db):
         self.beginResetModel()
@@ -106,6 +136,8 @@ class PlanModel(QAbstractTableModel):
 
     def headerData(self, s, orient, role=Qt.DisplayRole):
         if role == Qt.DisplayRole and orient == Qt.Horizontal:
+            if s == 2:
+                return "Name (%s)" % self.source_short
             return self.COLS[s]
         return None
 
@@ -154,13 +186,71 @@ class PlanModel(QAbstractTableModel):
         return "new"
 
 
+# ---------------------------------------------------------------- source selector
+
+class SourceDialog(QDialog):
+    """Startup dialog: pick Football Life 2027 or eFootball PES 2021."""
+
+    def __init__(self, parent=None, current=None):
+        super().__init__(parent)
+        self.source = None
+        self.setWindowTitle("%s %s - Select source game" % (APP, __version__))
+        self.setModal(True)
+        v = QVBoxLayout(self)
+        title = QLabel("<b>Choose the source game for this session</b>")
+        v.addWidget(title)
+        desc = QLabel(
+            "All session settings are reset on startup so Football Life 2027 and eFootball PES 2021 "
+            "never mix folders, databases or option file encryption keys."
+        )
+        desc.setWordWrap(True)
+        v.addWidget(desc)
+        v.addSpacing(8)
+
+        row = QHBoxLayout()
+        for key, title_txt, sub_txt in (
+            ("fl2027", "SP Football Life 2027", "Reads SP Football Life 2027/2026 (.cpk, FL Mod Studio tables, FL EDIT00000000)"),
+            ("pes2021", "eFootball PES 2021", "Reads Steam eFootball PES 2021 (.cpk, Sider livecpk, PES 2021 EDIT00000000)"),
+        ):
+            btn = QPushButton(title_txt)
+            btn.setMinimumSize(220, 52)
+            f = btn.font()
+            f.setBold(True)
+            f.setPointSize(f.pointSize() + 1)
+            btn.setFont(f)
+            btn.setToolTip(sub_txt)
+            if current == key:
+                btn.setDefault(True)
+            btn.clicked.connect(lambda _=False, k=key: self._pick(k))
+            row.addWidget(btn)
+        v.addLayout(row)
+
+        fl_found = kits.default_game("fl2027")
+        p21_found = kits.default_game("pes2021")
+        hint = QLabel(
+            "<small>"
+            "FL 2027 detected: %s<br>"
+            "PES 2021 detected: %s"
+            "</small>" % (fl_found or "not found (browse manually)", p21_found or "not found (browse manually)")
+        )
+        hint.setWordWrap(True)
+        v.addSpacing(4)
+        v.addWidget(hint)
+        self.setMinimumWidth(480)
+
+    def _pick(self, key):
+        self.source = key
+        self.accept()
+
+
 # ---------------------------------------------------------------- window
 
 class Stealer(QMainWindow):
-    def __init__(self):
+    def __init__(self, source="fl2027"):
         super().__init__()
-        self.setWindowTitle("%s %s" % (APP, __version__))
-        self.settings = load_settings()
+        self.source = source if source in SOURCES else "fl2027"
+        self.src = SOURCES[self.source]
+        self.settings = reset_settings()
         self.of = None
         self.dirty = False
         self.backed_up = False
@@ -168,12 +258,14 @@ class Stealer(QMainWindow):
         self.fl_status = ""
         self.plan = None
         self.gdb = None
+        self.files = None
+        self.edit = None
 
         w = QWidget()
         self.setCentralWidget(w)
         root = QVBoxLayout(w)
 
-        # files: PES 6 on the left, Football Life on the right
+        # files: PES 6 on the left, source game on the right
         top = QHBoxLayout()
         g6 = QGroupBox("PES 6")
         grid = QGridLayout(g6)
@@ -191,45 +283,42 @@ class Stealer(QMainWindow):
         grid.addWidget(QLabel("Kitserver GDB:"), 1, 0)
         grid.addWidget(self.gdb_field, 1, 1)
         grid.addWidget(b_gdb, 1, 2)
-        gf = QGroupBox("Football Life 2027 / PES 2021")
-        gridf = QGridLayout(gf)
+        self.source_box = QGroupBox()
+        gridf = QGridLayout(self.source_box)
         self.game_field = QLineEdit()
-        self.game_field.setToolTip("Football Life's game folder: squads, kits and emblems are read from its "
-                                   ".cpk files. Taken from FL Mod Studio's settings when it is there.")
         self.fl_field = QLineEdit()
         self.fl_field.setPlaceholderText("optional: read from the game files when empty")
-        self.fl_field.setToolTip("Optional: the tables FL Mod Studio unpacks (Settings > Unpack the game's "
-                                 "tables). Without them the squads are read from the game's .cpk files.")
         self.save_field = QLineEdit()
         self.save_field.setReadOnly(True)
-        self.save_field.setToolTip("FL's option file (Documents\\SPGAME\\Football Life\\2027\\save\\"
-                                   "EDIT00000000): squads and team names as the game has them after your changes. "
-                                   "It is encrypted with FL's own key: give it once with Key... (a 64-byte key "
-                                   "file or the decrypter21.exe modified for Football Life 2027).")
+        self.save_label = QLabel()
         b_game, b_fl, b_save = QPushButton("Browse..."), QPushButton("Browse..."), QPushButton("Browse...")
-        b_key = QPushButton("Key...")
-        b_key.setToolTip("FL's key for its option file: a 64-byte key file or the decrypter21.exe modified "
-                         "for Football Life 2027. It is kept in PES 6 Stealer's settings folder.")
+        self.switch_btn = QPushButton("Switch game...")
+        self.switch_btn.setToolTip("Reset source settings and switch between Football Life 2027 and eFootball PES 2021.")
+        self.key_btn = QPushButton("Key...")
         b_fl_clear = QPushButton("Use game")
         b_fl_clear.setToolTip("Forget the tables folder and read the squads from the game files.")
-        for r, (lab, field, btn) in enumerate((("Game folder:", self.game_field, b_game),
-                                               ("Tables:", self.fl_field, b_fl),
-                                               ("FL option file:", self.save_field, b_save))):
-            gridf.addWidget(QLabel(lab), r, 0)
-            gridf.addWidget(field, r, 1)
-            gridf.addWidget(btn, r, 2)
+        gridf.addWidget(QLabel("Game folder:"), 0, 0)
+        gridf.addWidget(self.game_field, 0, 1)
+        gridf.addWidget(b_game, 0, 2)
+        gridf.addWidget(self.switch_btn, 0, 3)
+        gridf.addWidget(QLabel("Tables:"), 1, 0)
+        gridf.addWidget(self.fl_field, 1, 1)
+        gridf.addWidget(b_fl, 1, 2)
         gridf.addWidget(b_fl_clear, 1, 3)
-        gridf.addWidget(b_key, 2, 3)
+        gridf.addWidget(self.save_label, 2, 0)
+        gridf.addWidget(self.save_field, 2, 1)
+        gridf.addWidget(b_save, 2, 2)
+        gridf.addWidget(self.key_btn, 2, 3)
         top.addWidget(g6, 1)
-        top.addWidget(gf, 1)
+        top.addWidget(self.source_box, 1)
         root.addLayout(top)
         self.status = QLabel(" ")
         root.addWidget(self.status)
 
         # middle
         mid = QHBoxLayout()
-        gl = QGroupBox("From: Football Life")
-        vl = QVBoxLayout(gl)
+        self.from_box = QGroupBox()
+        vl = QVBoxLayout(self.from_box)
         self.league = QComboBox()
         self.fl_search = QLineEdit()
         self.fl_search.setPlaceholderText("Search a team")
@@ -237,10 +326,10 @@ class Stealer(QMainWindow):
         vl.addWidget(self.league)
         vl.addWidget(self.fl_search)
         vl.addWidget(self.fl_list)
-        gl.setFixedWidth(230)
+        self.from_box.setFixedWidth(230)
         self.squad_box = QGroupBox("Squad")
         vs = QVBoxLayout(self.squad_box)
-        self.model = PlanModel()
+        self.model = PlanModel(self.src["short"])
         self.table = QTableView()
         self.table.setModel(self.model)
         self.table.setAlternatingRowColors(True)
@@ -261,7 +350,7 @@ class Stealer(QMainWindow):
         vr.addWidget(self.pes_search)
         vr.addWidget(self.pes_list)
         gr.setFixedWidth(230)
-        mid.addWidget(gl)
+        mid.addWidget(self.from_box)
         mid.addWidget(self.squad_box, 1)
         mid.addWidget(gr)
         root.addLayout(mid, 1)
@@ -273,16 +362,16 @@ class Stealer(QMainWindow):
         self.keep.setChecked(True)
         self.stats = QCheckBox("Update their abilities too")
         self.stats.setChecked(True)
-        self.rename = QCheckBox("Rename the PES 6 club to the FL name")
+        self.rename = QCheckBox()
         for c in (self.keep, self.stats, self.rename):
             opts.addWidget(c)
         bottom.addLayout(opts)
         bottom.addStretch(1)
         self.export_kits_btn = QPushButton("Export kits...")
-        self.export_kits_btn.setToolTip("Converts the FL kits to PES 6 kitserver kits (pa, pb, ga... with all.png "
+        self.export_kits_btn.setToolTip("Converts the kits to PES 6 kitserver kits (pa, pb, ga... with all.png "
                                         "and config.txt) and saves them in a folder.")
         self.export_btn = QPushButton("Export squad...")
-        self.export_btn.setToolTip("Saves the FL team (squad placed for the selected PES 6 team, kits and emblem) "
+        self.export_btn.setToolTip("Saves the team (squad placed for the selected PES 6 team, kits and emblem) "
                                    "as a .pes6team package for PES Editor AIo (Team > Import team).")
         self.kits_btn = QPushButton("Steal kits")
         for b in (self.export_kits_btn, self.export_btn, self.kits_btn):
@@ -305,8 +394,9 @@ class Stealer(QMainWindow):
         b_fl.clicked.connect(self.choose_fl)
         b_gdb.clicked.connect(self.choose_gdb)
         b_game.clicked.connect(self.choose_game)
+        self.switch_btn.clicked.connect(self.switch_source)
         b_save.clicked.connect(self.choose_fl_save)
-        b_key.clicked.connect(self.choose_fl_key)
+        self.key_btn.clicked.connect(self.choose_fl_key)
         b_fl_clear.clicked.connect(self.use_game_tables)
         self.kits_btn.clicked.connect(self.do_kits)
         self.export_kits_btn.clicked.connect(self.do_export_kits)
@@ -320,29 +410,67 @@ class Stealer(QMainWindow):
         self.keep.toggled.connect(self.keep_toggled)
         self.steal_btn.clicked.connect(self.do_steal)
 
-        # last session
+        self.apply_source(self.source)
+
+    def apply_source(self, source):
+        """Configures UI labels, defaults and caches for 'fl2027' or 'pes2021' (fresh state)."""
+        self.source = source if source in SOURCES else "fl2027"
+        self.src = SOURCES[self.source]
+        lbl = self.src["label"]
+        short = self.src["short"]
+        self.setWindowTitle("%s %s — %s" % (APP, __version__, lbl))
+        self.source_box.setTitle(lbl)
+        self.from_box.setTitle("From: %s" % lbl)
+        self.save_label.setText("%s option file:" % short)
+        self.rename.setText("Rename the PES 6 club to the %s name" % short)
+        self.model.set_source(short)
+        self.game_field.setToolTip("%s game folder: squads, kits and emblems are read from its .cpk files." % lbl)
+        self.fl_field.setToolTip(
+            "Optional: unpacked pesdb tables folder (Player.bin, Team.bin...). "
+            "Without it the squads are read directly from the game's .cpk files."
+        )
+        self.save_field.setToolTip(
+            "%s option file (%s): squads and team names after your in-game changes. "
+            "Encrypted with %s's own key: give it once with Key... (kept separately per game)."
+            % (lbl, self.src["save_hint"], short)
+        )
+        self.key_btn.setToolTip(self.src["key_title"] + " (kept separately in PES 6 Stealer's settings folder).")
+
+        # reset source-side state
+        for k in ("game", "tables", "flSave"):
+            self.settings.pop(k, None)
+        save_settings(self.settings)
         self.files = None
-        g = self.settings.get("game") or kits.mod_studio_game()
+        self.db = None
+        self.edit = None
+        self.plan = None
+        self.fl_status = ""
+        self.game_field.setText("")
+        self.fl_field.setText("")
+        self.save_field.setText("")
+        self.league.blockSignals(True)
+        self.league.clear()
+        self.league.blockSignals(False)
+        self.fl_list.clear()
+        self.model.set_plan(None, None)
+
+        g = kits.default_game(self.source)
         if g and os.path.isdir(g):
             self.game_field.setText(g)
-        self.edit = None
         self.load_edit()
-        d = self.settings.get("tables")
-        folder = fl.pesdb_in(d) if d else None
-        if folder is None and d is None and not self.game_field.text():
-            gs = fl.guesses()
-            folder = gs[0] if gs else None
-        if folder:
-            self.load_fl(folder)
-        elif self.game_field.text():
+        if self.game_field.text():
             self.load_fl(None)
-        o = self.settings.get("optionFile")
-        if o and os.path.isfile(o):
-            self.open_option_file(o)
-        if self.of is None:
-            self.status.setText("Open your PES 6 option file (KONAMI-WIN32PES6OPT) and choose Football Life's "
-                                "game folder.")
+        if self.of is None and not self.fl_status:
+            self.status.setText("Open your PES 6 option file (KONAMI-WIN32PES6OPT) and choose %s's game folder." % lbl)
+        elif self.of is None:
+            self.status.setText("%s  Open your PES 6 option file (KONAMI-WIN32PES6OPT)." % self.fl_status)
+        self.replan()
         self.update_buttons()
+
+    def switch_source(self):
+        dlg = SourceDialog(self, current=self.source)
+        if dlg.exec() == QDialog.Accepted and dlg.source:
+            self.apply_source(dlg.source)
 
     # ------------------------------------------------------------ option file
 
@@ -483,8 +611,8 @@ class Stealer(QMainWindow):
         edit_note = ""
         if self.edit is not None:
             changed, missing = self.db.apply_edit(self.edit)
-            edit_note = " FL option file: %d teams differ from the database%s." % (
-                changed, ", %d of its players are not in it" % missing if missing else "")
+            edit_note = " %s option file: %d teams differ from the database%s." % (
+                self.src["short"], changed, ", %d of its players are not in it" % missing if missing else "")
         if folder is not None:
             self.settings["tables"] = os.path.abspath(source)
             save_settings(self.settings)
@@ -497,24 +625,24 @@ class Stealer(QMainWindow):
         self.league.addItems(self.db.leagues)
         self.league.blockSignals(False)
         self.fill_fl()
-        self.fl_status = ("Football Life: %d players, %d teams (from %s).%s"
-                          % (len(self.db.players), len(self.db.teams), self.db.describe(), edit_note))
+        self.fl_status = ("%s: %d players, %d teams (from %s).%s"
+                          % (self.src["label"], len(self.db.players), len(self.db.teams), self.db.describe(), edit_note))
         self.status.setText(self.fl_status)
 
     def edit_path(self):
         p = self.settings.get("flSave")
-        return p if p and os.path.isfile(p) else fledit.default_path()
+        return p if p and os.path.isfile(p) else fledit.default_path(self.source)
 
     def key_file(self):
-        return os.path.join(settings_dir(), "fl_key.bin")
+        return os.path.join(settings_dir(), self.src["key_file"])
 
     def load_edit(self):
-        """Reads FL's option file when its key is known; shows what happened."""
+        """Reads the source game's option file when its key is known; shows what happened."""
         self.edit = None
         path = self.edit_path()
         if not path:
             self.save_field.setText("")
-            self.save_field.setPlaceholderText("not found (Documents\\SPGAME\\Football Life\\2027\\save)")
+            self.save_field.setPlaceholderText("not found (%s)" % self.src["save_hint"])
             return
         when = time.strftime("%Y-%m-%d", time.localtime(os.stat(path).st_mtime))
         key = None
@@ -524,7 +652,7 @@ class Stealer(QMainWindow):
         except OSError:
             pass
         if key is None:
-            self.save_field.setText("%s   (%s; encrypted: give FL's key with Key...)" % (path, when))
+            self.save_field.setText("%s   (%s; encrypted: give %s's key with Key...)" % (path, when, self.src["short"]))
             return
         QApplication.setOverrideCursor(Qt.WaitCursor)
         try:
@@ -538,8 +666,8 @@ class Stealer(QMainWindow):
                                 % (path, when, len(self.edit.teams), self.edit.edited_players))
 
     def choose_fl_save(self):
-        start = os.path.join(os.path.expanduser("~"), "Documents", "SPGAME")
-        f, _ = QFileDialog.getOpenFileName(self, "Football Life option file (EDIT00000000)", start)
+        start = fledit.default_save_dir(self.source)
+        f, _ = QFileDialog.getOpenFileName(self, "%s option file (EDIT00000000)" % self.src["label"], start)
         if f:
             self.settings["flSave"] = f
             save_settings(self.settings)
@@ -549,9 +677,9 @@ class Stealer(QMainWindow):
     def choose_fl_key(self):
         path = self.edit_path()
         if not path:
-            QMessageBox.warning(self, APP, "Choose FL's option file (EDIT00000000) first.")
+            QMessageBox.warning(self, APP, "Choose %s's option file (EDIT00000000) first." % self.src["short"])
             return
-        f, _ = QFileDialog.getOpenFileName(self, "FL's key: a 64-byte key file or the decrypter21.exe for FL 2027",
+        f, _ = QFileDialog.getOpenFileName(self, self.src["key_title"],
                                            os.path.join(os.path.expanduser("~"), "Downloads"))
         if not f:
             return
@@ -607,7 +735,7 @@ class Stealer(QMainWindow):
     # ------------------------------------------------------------ kits
 
     def choose_game(self):
-        d = QFileDialog.getExistingDirectory(self, "Football Life game folder (with Data and download)",
+        d = QFileDialog.getExistingDirectory(self, "%s game folder (with Data and download)" % self.src["label"],
                                              self.game_field.text())
         if d:
             self.game_field.setText(d)
@@ -619,27 +747,28 @@ class Stealer(QMainWindow):
             self.update_buttons()
 
     def fl_files(self, quiet=False):
-        """The game's files (the .cpk tables of contents are read once and cached)."""
+        """The game's files (the .cpk tables of contents are read once and cached per source game)."""
         g = self.game_field.text()
         if self.files is not None and self.files.game == g:
             return self.files
         if not g or not os.path.isdir(g):
             if not quiet:
-                QMessageBox.warning(self, APP, "Choose Football Life's game folder first.")
+                QMessageBox.warning(self, APP, "Choose %s's game folder first." % self.src["label"])
             return None
-        self.status.setText("Reading the table of contents of Football Life's .cpk files (only the first time)...")
+        self.status.setText("Reading the table of contents of %s's .cpk files (only the first time)..."
+                            % self.src["label"])
         QApplication.setOverrideCursor(Qt.WaitCursor)
         QApplication.processEvents()
         try:
-            cache = os.path.join(os.path.dirname(settings_file()), "cpk-index")
+            cache = os.path.join(os.path.dirname(settings_file()), "cpk-index", self.source)
             self.files = kits.FLFiles(g, cache)
         finally:
             QApplication.restoreOverrideCursor()
         self.settings["game"] = g
         save_settings(self.settings)
         n = len(self.files.cpks)
-        self.status.setText("Football Life game: %d .cpk files%s." % (n, "" if not self.files.errors else
-                                                                     " (%d could not be read)" % len(self.files.errors)))
+        self.status.setText("%s game: %d .cpk files%s." % (self.src["label"], n, "" if not self.files.errors else
+                                                           " (%d could not be read)" % len(self.files.errors)))
         return self.files
 
     def team_kits(self, title):
@@ -739,7 +868,7 @@ class Stealer(QMainWindow):
             pks, problems = self.convert_kits(files, ks)
             emb = kits.emblem(files, t.id)
         else:
-            problems.append("No Football Life game folder: the package has no kits and no emblem.")
+            problems.append("No %s game folder: the package has no kits and no emblem." % self.src["label"])
         QApplication.setOverrideCursor(Qt.WaitCursor)
         try:
             data, rep = pes6team.build(self.of, self.db, self.plan, self.gdb, emb, pks,
@@ -883,7 +1012,7 @@ class KitsDialog(QDialog):
     def __init__(self, parent, files, team, ks):
         super().__init__(parent)
         self.files, self.team, self.ks = files, team, ks
-        self.setWindowTitle("Kits of %s (Football Life)" % team.name)
+        self.setWindowTitle("Kits of %s (%s)" % (team.name, parent.src["label"]))
         v = QVBoxLayout(self)
 
         conv_row = QHBoxLayout()
@@ -1069,7 +1198,7 @@ class KitsDialog(QDialog):
             return
         stamp = time.strftime("%Y%m%d-%H%M%S")
         try:
-            rel = kits.install(p.gdb, kid, self.team.name, self.pks, stamp)
+            rel = kits.install(p.gdb, kid, self.team.name, self.pks, stamp, tag=p.src["tag"])
         except OSError as e:
             QMessageBox.critical(self, "Steal kits", "Error: %s" % e)
             return
@@ -1108,6 +1237,10 @@ def main():
     icon = os.path.join(os.path.dirname(os.path.abspath(__file__)), "icon.png")
     if os.path.isfile(icon):
         app.setWindowIcon(QIcon(icon))
-    w = Stealer()
+    reset_settings()
+    dlg = SourceDialog()
+    if dlg.exec() != QDialog.Accepted or not dlg.source:
+        return 0
+    w = Stealer(source=dlg.source)
     w.show()
     return app.exec()

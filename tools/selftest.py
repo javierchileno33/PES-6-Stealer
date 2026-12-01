@@ -70,6 +70,18 @@ def main():
             return "test.cpk"
     db = fl.FLDatabase(Reader())
     assert not db.teams and db.describe() == "the game's files (test.cpk)"
+    # Player.bin name preference: Latin names[3] over Japanese names[0] (PES 2021)
+    p = fl.FLPlayer()
+    p.names = ["マルク テア シュテーゲン", "TER STEGEN", "TER STEGEN", "M. TER STEGEN"]
+    assert p.name() == "M. TER STEGEN"
+    p.names = ["Fallback Name", "", "", ""]
+    assert p.name() == "Fallback Name"
+    # Emblem fallback suffixes (_r_w_ll for monochrome crests like Juventus in PES 2021)
+    from pes6stealer import kits
+    class EmbReader:
+        def read(self, inner):
+            return b"PNGDATA" if inner == "common/render/symbol/flag/e_000120_r_w_ll.png" else None
+    assert kits.emblem(EmbReader(), 120) == b"PNGDATA"
     # Mersenne Twister: mt19937ar's reference output for init_by_array(0x123, 0x234, 0x345, 0x456)
     ref_mt = fledit._MT([0x123, 0x234, 0x345, 0x456]).words(1000)
     assert ref_mt[:3].tolist() == [1067595299, 955945823, 477289528] and int(ref_mt[-1]) == 3460025646

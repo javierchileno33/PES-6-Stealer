@@ -225,10 +225,32 @@ def load(path, key):
     return FLEdit(decrypt(raw, key))
 
 
-def default_path():
-    docs = os.path.join(os.path.expanduser("~"), "Documents", "SPGAME", "Football Life")
+def default_save_dir(source="fl2027"):
+    docs = os.path.join(os.path.expanduser("~"), "Documents")
+    if source == "pes2021":
+        p = os.path.join(docs, "KONAMI", "eFootball PES 2021 SEASON UPDATE")
+        return p if os.path.isdir(p) else os.path.join(docs, "KONAMI")
+    p = os.path.join(docs, "SPGAME", "Football Life")
+    return p if os.path.isdir(p) else os.path.join(docs, "SPGAME")
+
+
+def default_path(source="fl2027"):
+    docs = os.path.join(os.path.expanduser("~"), "Documents")
+    if source == "pes2021":
+        base = os.path.join(docs, "KONAMI", "eFootball PES 2021 SEASON UPDATE")
+        if os.path.isdir(base):
+            found = []
+            for entry in os.listdir(base):
+                f = os.path.join(base, entry, "save", "EDIT00000000")
+                if os.path.isfile(f):
+                    found.append(f)
+            if found:
+                found.sort(key=lambda p: os.stat(p).st_mtime, reverse=True)
+                return found[0]
+        return None
+    fl_docs = os.path.join(docs, "SPGAME", "Football Life")
     for y in ("2027", "2026"):
-        f = os.path.join(docs, y, "save", "EDIT00000000")
+        f = os.path.join(fl_docs, y, "save", "EDIT00000000")
         if os.path.isfile(f):
             return f
     return None

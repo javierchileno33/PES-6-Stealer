@@ -66,7 +66,7 @@ class FLPlayer:
                  "weak_acc", "form", "injury", "style", "pos_rating", "abil", "skill", "_ovr")
 
     def name(self):
-        return self.names[0] if self.names[0] else self.names[3]
+        return self.names[3] if self.names[3] else self.names[0]
 
     def shirt(self):
         return self.names[1] if self.names[1] else self.names[2]
