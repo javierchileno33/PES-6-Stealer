@@ -252,17 +252,12 @@ def allocate(of, pl, needed):
     for pid in own_list:
         if len(al.ids) >= needed:
             break
-        if O.valid_id(pid) and pid not in elsewhere and pid not in taken:
+        if O.valid_id(pid) and pid < O.FIRST_UNUSED and pid not in elsewhere and pid not in taken:
             taken.add(pid)
             al.ids.append(pid)
             al.reused += 1
-    pid = O.FIRST_UNUSED
-    while pid < O.TOTAL and len(al.ids) < needed:
-        if pid not in elsewhere and pid not in own and pid not in taken:
-            taken.add(pid)
-            al.ids.append(pid)
-            al.unused += 1
-        pid += 1
+    # Free agents (< 4414) first: in Master League, players in PES 6's unused ids
+    # (4784-4999) lose their stats, so those are only a last resort.
     pid = O.FIRST_ML - 1
     while pid > 0 and len(al.ids) < needed:
         if pid not in elsewhere and pid not in own and pid not in taken:
@@ -270,6 +265,13 @@ def allocate(of, pl, needed):
             al.ids.append(pid)
             al.free_agents += 1
         pid -= 1
+    pid = O.FIRST_UNUSED
+    while pid < O.TOTAL and len(al.ids) < needed:
+        if pid not in elsewhere and pid not in own and pid not in taken:
+            taken.add(pid)
+            al.ids.append(pid)
+            al.unused += 1
+        pid += 1
     al.missing = needed - len(al.ids)
     return al
 

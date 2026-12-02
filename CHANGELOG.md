@@ -2,6 +2,9 @@
 
 Every new version adds 0.0.1.
 
+## 0.0.13 (2026-12-02)
+- **Master League stats fix**: new players now get free-agent ids (`< 4414`) first, and a team's own leavers are reused only if their id is below 4784. PES 6's unused ids (4784-4999) are a last resort: in Master League players there lose their stats. Same rule as PES Editor AIo 0.0.36+; PES Editor AIo `Fixes > Master League: players in unused IDs` repairs option files written by older versions.
+
 ## 0.0.12 (2026-12-01)
 - **Export whole league (`Export whole league...`)**: exports every team of the selected league to PES 6 format in one step with a cancelable progress dialog — saves converted PES 6 kits (`kits/<team>/pa, pb, ga...` with `all.png` and `config.txt`), `.pes6team` packages for PES Editor AIo (when a PES 6 option file is open), and a `summary.txt` report. Works with Football Life 2027 (including FL Mod Studio Sider kits), eFootball PES 2021, and WEPES folders.
 - **Cross-field automatic file discovery**: filling one path automatically infers related files when empty — choosing *Kitserver GDB* locates `KONAMI-WIN32PES6OPT` (via `PES6_patches.properties`, sibling `save/folder1`, or `Documents\KONAMI`), choosing *Tables* or *EDIT00000000* locates the game folder, and opening *EDIT00000000* without a saved key searches companion tools (`PES2021EditorAIo`, `FL26ModStudio` `decrypter21.exe`) for a matching key.
