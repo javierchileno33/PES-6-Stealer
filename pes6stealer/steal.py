@@ -242,6 +242,53 @@ def plan(of, li, db, team, keep=True):
     return pl
 
 
+def _avg(of, pid):
+    v = [of.get(pid, st) for st in O.ABILITY99]
+    return sum(v) // len(v)
+
+
+def duplicates(of, used):
+    """Free agents (< 4414, in no squad) that copy a squad player: same name and nationality,
+    age within 3 years. Replacing them loses nothing."""
+    by_name = {}
+    for pid in used:
+        k = norm(of.player_name(pid))
+        if len(k) >= 3:
+            by_name.setdefault(k, []).append(pid)
+    dup = set()
+    for pid in range(1, O.FIRST_ML):
+        if pid in used:
+            continue
+        cands = by_name.get(norm(of.player_name(pid)))
+        if not cands:
+            continue
+        nat, age = of.get(pid, O.nationality), of.get(pid, O.age)
+        if any(of.get(o, O.nationality) == nat and abs(of.get(o, O.age) - age) <= 3 for o in cands):
+            dup.add(pid)
+    return dup
+
+
+def safe_free_ids(of, skip, needed):
+    """Ids < 4414 in no squad: empty slots, duplicates, then the weakest free agents."""
+    if needed <= 0:
+        return []
+    used = of.referenced(-1)
+    dup = duplicates(of, used)
+    empty, dups, rest = [], [], []
+    for pid in range(O.FIRST_ML - 1, 0, -1):
+        if pid in used or pid in skip:
+            continue
+        if of.player_name(pid).startswith("<"):
+            empty.append(pid)
+        elif pid in dup:
+            dups.append(pid)
+        else:
+            rest.append(pid)
+    dups.sort(key=lambda p: _avg(of, p))
+    rest.sort(key=lambda p: _avg(of, p))
+    return (empty + dups + rest)[:needed]
+
+
 def allocate(of, pl, needed):
     al = Alloc()
     kept = {e.match_id for e in pl.entries if e.match_id >= 0}
@@ -256,15 +303,15 @@ def allocate(of, pl, needed):
             taken.add(pid)
             al.ids.append(pid)
             al.reused += 1
-    # Free agents (< 4414) first: in Master League, players in PES 6's unused ids
-    # (4784-4999) lose their stats, so those are only a last resort.
-    pid = O.FIRST_ML - 1
-    while pid > 0 and len(al.ids) < needed:
-        if pid not in elsewhere and pid not in own and pid not in taken:
-            taken.add(pid)
-            al.ids.append(pid)
-            al.free_agents += 1
-        pid -= 1
+    # Free ids below 4414 first: in Master League, players in PES 6's unused ids
+    # (4784-4999) lose their stats, so those are only a last resort. Among them: empty
+    # slots, then duplicate free agents (copies of a player already in a squad), then the
+    # weakest free agents (same order as PES Editor AIo).
+    skip = elsewhere | own | taken
+    for pid in safe_free_ids(of, skip, needed - len(al.ids)):
+        taken.add(pid)
+        al.ids.append(pid)
+        al.free_agents += 1
     pid = O.FIRST_UNUSED
     while pid < O.TOTAL and len(al.ids) < needed:
         if pid not in elsewhere and pid not in own and pid not in taken:

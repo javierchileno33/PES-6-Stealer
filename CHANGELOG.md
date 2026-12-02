@@ -2,6 +2,9 @@
 
 Every new version adds 0.0.1.
 
+## 0.0.14 (2026-12-02)
+- New players: among the free ids below 4414, empty slots first, then **duplicate free agents** (a copy of a player already in a squad: same name, nationality and age within 3 years, so nothing is lost), then the weakest free agents. Same order as PES Editor AIo 0.0.38.
+
 ## 0.0.13 (2026-12-02)
 - **Master League stats fix**: new players now get free-agent ids (`< 4414`) first, and a team's own leavers are reused only if their id is below 4784. PES 6's unused ids (4784-4999) are a last resort: in Master League players there lose their stats. Same rule as PES Editor AIo 0.0.36+; PES Editor AIo `Fixes > Master League: players in unused IDs` repairs option files written by older versions.
 
